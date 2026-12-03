@@ -233,7 +233,7 @@ export default function WorldPage() {
         const token = currentToken();
         if (!token) return; // visiteur non connecte : pas de multijoueur
         e.source.postMessage(
-          { mafWorldInit: { api: API_URL, token, base: import.meta.env.BASE_URL, skins: buildSkinTable(), mySkin: (currentSession() || {}).skin_id || null, myCars: worldCarsFor(currentSession()) } },
+          { mafWorldInit: { api: API_URL, token, base: import.meta.env.BASE_URL, skins: buildSkinTable(), mySkin: (currentSession() || {}).skin_id || null, myCars: worldCarsFor(currentSession()), myPseudo: (currentSession() || {}).pseudo || "" } },
           window.location.origin
         );
       }

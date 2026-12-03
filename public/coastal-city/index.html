@@ -10543,6 +10543,167 @@ function mpWorldNotices(list) {
     });
   });
 })();
+/* MAF-WORLD-PHONE-V1 : telephone du joueur (coin bas droite). Replie : seul le haut depasse ; au toucher il se souleve. */
+(function () {
+  if (document.getElementById('mafPhone')) return;
+  const DW = 242, DH = 474, PEEK = 46;
+  const css = [
+    '#mafPhone{position:fixed;right:calc(12px + var(--sa-right,env(safe-area-inset-right,0px)));bottom:calc(10px + var(--sa-bottom,env(safe-area-inset-bottom,0px)));width:242px;height:474px;z-index:50;transform-origin:100% 100%;transform:scale(var(--mp-s,.8)) translateY(var(--mp-ty,428px));transition:transform .38s cubic-bezier(.2,.8,.2,1);touch-action:manipulation;-webkit-user-select:none;user-select:none;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;color:#fff;-webkit-tap-highlight-color:transparent}',
+    '#mafPhone *{box-sizing:border-box}',
+    '#mafPhone .mp-body{position:relative;width:100%;height:100%;padding:3px;border-radius:40px;background:#050506;box-shadow:0 0 0 1.5px #6a6a70,0 10px 34px rgba(0,0,0,.55)}',
+    '#mafPhone .mp-screen{position:relative;width:100%;height:100%;border-radius:37px;overflow:hidden;background:radial-gradient(ellipse at 12% 4%,#e08aa0 0,rgba(224,138,160,0) 46%),radial-gradient(ellipse at 95% 38%,#a455cf 0,rgba(164,85,207,0) 52%),linear-gradient(165deg,#c9667f 0%,#9658c4 42%,#7d58e2 100%)}',
+    '#mafPhone .mp-bar{position:absolute;left:0;right:0;top:0;height:42px;padding:2px 20px 0;display:flex;align-items:center;justify-content:space-between;cursor:pointer;z-index:2}',
+    '#mafPhone .mp-left{position:relative;height:20px;min-width:64px;font-size:15px;font-weight:700;letter-spacing:-.2px;line-height:20px}',
+    '#mafPhone .mp-left span{position:absolute;left:0;top:0;white-space:nowrap;transition:opacity .25s}',
+    '#mafPhone .mp-time{opacity:0}#mafPhone.open .mp-time{opacity:1}#mafPhone.open .mp-name{opacity:0}',
+    '#mafPhone .mp-right{display:flex;align-items:center;gap:6px}',
+    '#mafPhone .mp-batt{height:15px;min-width:30px;padding:0 5px;border:1.5px solid rgba(255,255,255,.85);border-radius:8px;font-size:10px;font-weight:800;line-height:12px;text-align:center}',
+    '#mafPhone .mp-content{position:absolute;inset:0}',
+    '#mafPhone:not(.open) .mp-content{pointer-events:none}',
+    '#mafPhone .mp-widget{position:absolute;left:18px;top:46px;width:100px;height:102px;border-radius:22px;padding:11px 12px;background:linear-gradient(160deg,#4a7ec6,#5eaaf2);box-shadow:0 2px 8px rgba(30,20,90,.25)}',
+    '#mafPhone .mp-day{font-size:14px;font-weight:600;line-height:17px}',
+    '#mafPhone .mp-temp{font-size:42px;font-weight:300;line-height:46px;letter-spacing:-1.5px}',
+    '#mafPhone .mp-sun{position:absolute;left:10px;bottom:9px;width:30px;height:30px}',
+    '#mafPhone .mp-grid{position:absolute;left:0;right:0;top:162px;padding:0 18px;display:grid;grid-template-columns:repeat(3,60px);column-gap:10px;row-gap:8px}',
+    '#mafPhone .mp-appb{display:flex;flex-direction:column;align-items:center;padding:0;margin:0;border:0;background:none;color:#fff;font:inherit;cursor:pointer}',
+    '#mafPhone .mp-icw{position:relative;width:60px;height:60px}',
+    '#mafPhone .mp-ic{display:block;width:60px;height:60px;border-radius:15px;overflow:hidden;box-shadow:0 2px 7px rgba(35,15,80,.3)}',
+    '#mafPhone .mp-ic svg{display:block;width:60px;height:60px}',
+    '#mafPhone .mp-appb:active .mp-ic{filter:brightness(.82)}',
+    '#mafPhone .mp-badge{position:absolute;right:-7px;top:-7px;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:#f0443e;font-size:13px;font-weight:700;line-height:22px;text-align:center;box-shadow:0 1px 3px rgba(0,0,0,.3)}',
+    '#mafPhone .mp-lbl{margin-top:5px;font-size:10.5px;font-weight:600;line-height:13px;white-space:nowrap;text-shadow:0 1px 2px rgba(60,30,110,.45)}',
+    '#mafPhone .mp-homebtn{position:absolute;left:50%;bottom:0;width:150px;height:30px;margin-left:-75px;border:0;background:none;padding:0;cursor:pointer;z-index:2}',
+    '#mafPhone .mp-homebtn i{position:absolute;left:50%;bottom:9px;width:96px;height:5px;margin-left:-48px;border-radius:5px;background:#1b1130}',
+    '#mafPhone .mp-page{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .2s;z-index:5}',
+    '#mafPhone .mp-page.on{opacity:1;pointer-events:auto}',
+    '#mafPhone .mp-exit{position:absolute;left:14px;top:12px;width:34px;height:34px;border:0;border-radius:50%;background:#ececef;display:grid;place-items:center;cursor:pointer;padding:0}',
+    '#mafPhone .mp-exit svg{width:16px;height:16px}',
+    '#mafPhone .mp-page .mp-homebtn i{background:#1b1130}',
+    '@media (max-height:460px){#tBtns{bottom:calc(56px + var(--sa-bottom,env(safe-area-inset-bottom,0px)))}}'
+  ].join('\n');
+  const st = document.createElement('style'); st.id = 'mafPhoneCss'; st.textContent = css; document.head.appendChild(st);
+
+  const svg = (inner, defs) => '<svg viewBox="0 0 60 60" aria-hidden="true">' + (defs ? '<defs>' + defs + '</defs>' : '') + inner + '</svg>';
+  const ICONS = {
+    contacts: svg(
+      '<rect width="60" height="60" fill="url(#mpc-bg)"/>' +
+      '<g clip-path="url(#mpc-clip)"><circle cx="29" cy="30" r="21" fill="#d2d2d4"/><circle cx="29" cy="24" r="7.5" fill="#9b9b9f"/><path d="M12 52c1-13 8-19 17-19s16 6 17 19z" fill="#9b9b9f"/></g>' +
+      '<circle cx="29" cy="30" r="21" fill="none" stroke="#8e8e93" stroke-width="2.4"/>' +
+      '<rect x="52" y="12" width="8" height="10" rx="2" fill="#f5a623"/><rect x="52" y="25" width="8" height="10" rx="2" fill="#4cd964"/><rect x="52" y="38" width="8" height="10" rx="2" fill="#3b8de0"/>',
+      '<linearGradient id="mpc-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#eeeeef"/><stop offset="1" stop-color="#bdbdc0"/></linearGradient><clipPath id="mpc-clip"><circle cx="29" cy="30" r="21"/></clipPath>'),
+    messages: svg(
+      '<rect width="60" height="60" fill="url(#mpm-bg)"/>' +
+      '<ellipse cx="30" cy="28" rx="22" ry="17" fill="#fff"/><path d="M12 48c6-2 9-5 10-9l9 4z" fill="#fff"/>',
+      '<linearGradient id="mpm-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#67e886"/><stop offset="1" stop-color="#22b84a"/></linearGradient>'),
+    vehicules: svg(
+      '<rect width="60" height="60" fill="url(#mpv-bg)"/>' +
+      '<rect x="9" y="26" width="42" height="17" rx="6" fill="#e53935"/>' +
+      '<path d="M19 27l4-9h14l4 9z" fill="#c62828"/><path d="M21.5 26.5l3.2-7h10.6l3.2 7z" fill="#cfeaf8"/>' +
+      '<rect x="6" y="29" width="6" height="4" rx="2" fill="#c62828"/><rect x="48" y="29" width="6" height="4" rx="2" fill="#c62828"/>' +
+      '<circle cx="17" cy="34" r="3.6" fill="#fff6bf"/><circle cx="43" cy="34" r="3.6" fill="#fff6bf"/>' +
+      '<rect x="24" y="35" width="12" height="4.5" rx="2" fill="#7f1717"/>' +
+      '<rect x="12" y="42" width="9" height="7" rx="2.2" fill="#1f1f23"/><rect x="39" y="42" width="9" height="7" rx="2.2" fill="#1f1f23"/>',
+      '<linearGradient id="mpv-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd84d"/><stop offset="1" stop-color="#f3a20f"/></linearGradient>'),
+    banque: svg(
+      '<rect width="60" height="60" fill="url(#mpb-bg)"/>' +
+      '<text x="30" y="46" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="46" font-weight="800" fill="url(#mpb-gold)" stroke="#a66300" stroke-width=".8">$</text>',
+      '<linearGradient id="mpb-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#34343a"/><stop offset="1" stop-color="#16161a"/></linearGradient><linearGradient id="mpb-gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffdb4d"/><stop offset="1" stop-color="#e9a000"/></linearGradient>'),
+    carte: svg(
+      '<rect width="60" height="60" fill="#f3f1ea"/>' +
+      '<path d="M0 38L26 60H0z" fill="#9fd8e6"/><path d="M34 0h26v22L44 12z" fill="#bfe5c3"/><path d="M0 8l14 14-14 8z" fill="#bfe5c3"/>' +
+      '<path d="M-4 52L64 6" stroke="#fff" stroke-width="7" fill="none"/><path d="M-2 24L40 66" stroke="#fff" stroke-width="5" fill="none"/><path d="M22 -4L36 64" stroke="#ffe08a" stroke-width="4" fill="none"/>' +
+      '<path d="M30 7c-9 0-15 6.5-15 14.5C15 32 30 50 30 50s15-18 15-28.5C45 13.5 39 7 30 7z" fill="url(#mpk-pin)"/>' +
+      '<path d="M30 14l7.5 17-7.5-3.8L22.5 31z" fill="#fff"/>',
+      '<linearGradient id="mpk-pin" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f0453d"/><stop offset="1" stop-color="#cf1f27"/></linearGradient>'),
+    maison: svg(
+      '<rect width="60" height="60" fill="url(#mph-bg)"/>' +
+      '<rect x="40" y="13" width="5.5" height="11" fill="#fff"/>' +
+      '<path d="M30 10L53 30h-6v20H13V30H7z" fill="#fff"/>' +
+      '<rect x="25" y="34" width="10" height="16" fill="#1aa0ee"/><rect x="38" y="34" width="5.5" height="6" fill="#1aa0ee"/>',
+      '<linearGradient id="mph-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1fc7f6"/><stop offset="1" stop-color="#0a78de"/></linearGradient>'),
+    parametres: svg(
+      '<rect width="60" height="60" fill="url(#mps-bg)"/>' +
+      '<circle cx="30" cy="30" r="21.5" fill="none" stroke="#5e5e64" stroke-width="7.5" stroke-dasharray="7.2 4.3" transform="rotate(8 30 30)"/>' +
+      '<circle cx="30" cy="30" r="18" fill="#6c6c72"/><circle cx="30" cy="30" r="13" fill="#85858b"/><circle cx="30" cy="30" r="10" fill="#c9c9cd"/><circle cx="30" cy="30" r="6" fill="#707076"/>' +
+      '<path d="M30 20v-0M30 20L30 40M20 30H40M23 23L37 37M37 23L23 37" stroke="#9a9a9f" stroke-width="1.4" opacity=".7"/>',
+      '<linearGradient id="mps-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#cdcdd0"/><stop offset="1" stop-color="#8c8c92"/></linearGradient>'),
+    signaler: svg(
+      '<rect width="60" height="60" fill="url(#mpr-bg)"/>' +
+      '<path d="M30 11L51 47H9z" fill="#fff" stroke="#fff" stroke-width="5" stroke-linejoin="round"/>' +
+      '<rect x="27.8" y="23" width="4.4" height="13.5" rx="2.2" fill="#e0252d"/><circle cx="30" cy="42" r="2.7" fill="#e0252d"/>',
+      '<linearGradient id="mpr-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff4d52"/><stop offset="1" stop-color="#c0131b"/></linearGradient>')
+  };
+  const APPS = [['contacts', 'Contacts', 0], ['messages', 'Messages', 5], ['vehicules', 'Véhicules', 0], ['banque', 'Banque', 0], ['carte', 'Carte', 0], ['maison', 'Maison', 0], ['parametres', 'Paramètres', 0], ['signaler', 'Signaler', 0]];
+  const SIGNAL = '<svg width="17" height="11" viewBox="0 0 17 11" aria-hidden="true"><g fill="#fff"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4.5" y="5" width="3" height="6" rx="1"/><rect x="9" y="2.5" width="3" height="8.5" rx="1"/><rect x="13.5" y="0" width="3" height="11" rx="1"/></g></svg>';
+  const SUN = '<svg class="mp-sun" viewBox="0 0 30 30" aria-hidden="true"><defs><radialGradient id="mpw-sun" cx=".4" cy=".35" r=".7"><stop offset="0" stop-color="#ffd45a"/><stop offset="1" stop-color="#ff9d1c"/></radialGradient></defs><g stroke="#ffb02e" stroke-width="2.4" stroke-linecap="round"><path d="M15 2v3.2M15 24.8V28M2 15h3.2M24.8 15H28M5.8 5.8l2.3 2.3M21.9 21.9l2.3 2.3M24.2 5.8l-2.3 2.3M8.1 21.9l-2.3 2.3"/></g><circle cx="15" cy="15" r="7.2" fill="url(#mpw-sun)"/></svg>';
+  const X = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13" stroke="#2b2b30" stroke-width="2.2" stroke-linecap="round" fill="none"/></svg>';
+
+  const root = document.createElement('div');
+  root.id = 'mafPhone';
+  root.setAttribute('role', 'region');
+  root.setAttribute('aria-label', 'Téléphone');
+  root.innerHTML =
+    '<div class="mp-body"><div class="mp-screen">' +
+    '<div class="mp-bar" role="button" tabindex="0" aria-label="Téléphone"><span class="mp-left"><span class="mp-name"></span><span class="mp-time"></span></span><span class="mp-right">' + SIGNAL + '<span class="mp-batt">100</span></span></div>' +
+    '<div class="mp-content">' +
+    '<div class="mp-widget"><div class="mp-day"></div><div class="mp-temp">71°</div>' + SUN + '</div>' +
+    '<div class="mp-grid">' + APPS.map(a =>
+      '<button type="button" class="mp-appb" data-app="' + a[0] + '"><span class="mp-icw"><span class="mp-ic">' + ICONS[a[0]] + '</span>' + (a[2] ? '<span class="mp-badge">' + a[2] + '</span>' : '') + '</span><span class="mp-lbl">' + a[1] + '</span></button>').join('') + '</div>' +
+    '<button type="button" class="mp-homebtn" aria-label="Ranger le téléphone"><i></i></button>' +
+    '</div>' +
+    '<div class="mp-page" aria-hidden="true"><button type="button" class="mp-exit" aria-label="Sortie">' + X + '</button></div>' +
+    '</div></div>';
+  document.body.appendChild(root);
+
+  const $ = s => root.querySelector(s);
+  const page = $('.mp-page');
+  let name = 'Joueur', open = false;
+  const setName = n => { name = String(n || 'Joueur').slice(0, 20); $('.mp-name').textContent = name; };
+  setName(name);
+  const tick = () => {
+    const d = new Date();
+    $('.mp-time').textContent = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+    const day = d.toLocaleDateString('fr-FR', { weekday: 'long' });
+    $('.mp-day').textContent = day.charAt(0).toUpperCase() + day.slice(1);
+  };
+  tick(); setInterval(tick, 15000);
+
+  function fit() {
+    const sab = parseFloat(getComputedStyle(root).bottom) || 10;
+    const s = Math.max(.5, Math.min(1, (innerHeight - sab - 12) / DH, (innerWidth * .5) / DW));
+    root.style.setProperty('--mp-s', s.toFixed(3));
+    root.style.setProperty('--mp-ty', (open ? 0 : (DH - PEEK) + sab / s).toFixed(1) + 'px');
+  }
+  function closeApp() { page.classList.remove('on'); page.setAttribute('aria-hidden', 'true'); }
+  function setOpen(v) {
+    open = v;
+    root.classList.toggle('open', v);
+    if (!v) closeApp();
+    else { try { if (document.pointerLockElement) document.exitPointerLock(); } catch (e) { /* pas grave */ } }
+    fit();
+  }
+  fit();
+  addEventListener('resize', fit);
+  addEventListener('orientationchange', () => setTimeout(fit, 250));
+
+  ['pointerdown', 'mousedown', 'touchstart', 'touchmove', 'wheel'].forEach(t => root.addEventListener(t, e => e.stopPropagation(), { passive: true }));
+  document.addEventListener('pointerdown', e => { if (open && !root.contains(e.target)) setOpen(false); }, true);
+  addEventListener('keydown', e => { if (open && e.key === 'Escape') { if (page.classList.contains('on')) closeApp(); else setOpen(false); } });
+
+  root.addEventListener('click', e => {
+    if (!open) { setOpen(true); return; }
+    if (e.target.closest('.mp-exit')) { closeApp(); return; }
+    if (e.target.closest('.mp-homebtn') || e.target.closest('.mp-bar')) { setOpen(false); return; }
+    const b = e.target.closest('.mp-appb');
+    if (b) { page.classList.add('on'); page.setAttribute('aria-hidden', 'false'); }
+  });
+  $('.mp-bar').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(!open); } });
+
+  addEventListener('message', e => {
+    if (e.origin !== location.origin || e.source !== window.parent || !e.data || !e.data.mafWorldInit) return;
+    if (e.data.mafWorldInit.myPseudo) setName(e.data.mafWorldInit.myPseudo);
+  });
+})();
 /* MAF-WORLD-ROTATE-V1 : bouton "ecran a l'horizontale" (telephones). La page parente fait le verrouillage. */
 (function () {
   const btn = document.getElementById('btnWorldRotate');
