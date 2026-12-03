@@ -89,6 +89,33 @@ const worldCarsFor = (s) => {
 // iPhone / Safari ne savent pas verrouiller : la page est alors tournee de 90 degres par CSS tant que le telephone est a la verticale.
 const isPhone = () => !!(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
 
+// MAF-WORLD-LANDSCAPE-V2 : mesure l'ecran en pixels reels et evite la zone de l'encoche / de la barre du bas.
+const measureRotBox = () => {
+  try {
+    const probe = document.createElement("div");
+    probe.style.cssText = "position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px) 0";
+    document.body.appendChild(probe);
+    const cs = window.getComputedStyle(probe);
+    const top = parseFloat(cs.paddingTop) || 0;
+    const bottom = parseFloat(cs.paddingBottom) || 0;
+    document.body.removeChild(probe);
+    const W = window.innerWidth;
+    const H = window.innerHeight;
+    return {
+      inset: "auto",
+      top: top + "px",
+      left: W + "px",
+      width: Math.max(200, H - top - bottom) + "px",
+      height: W + "px",
+      transformOrigin: "0 0",
+      transform: "rotate(90deg)",
+      boxShadow: "0 0 0 200vmax #000",
+    };
+  } catch {
+    return null;
+  }
+};
+
 const enterLandscapeOnly = async () => {
   try {
     const el = document.documentElement;
@@ -105,15 +132,21 @@ export default function WorldPage() {
   const frameRef = useRef(null);
   const [forceRotate, setForceRotate] = useState(false);
   const [portrait, setPortrait] = useState(false);
+  const [rotBox, setRotBox] = useState(null);
 
   useEffect(() => {
     if (!window.matchMedia) return undefined;
     const mq = window.matchMedia("(orientation: portrait)");
-    const update = () => setPortrait(mq.matches && isPhone());
+    const update = () => {
+      setPortrait(mq.matches && isPhone());
+      setRotBox(measureRotBox());
+    };
     update();
+    window.addEventListener("resize", update);
     if (mq.addEventListener) mq.addEventListener("change", update);
     else if (mq.addListener) mq.addListener(update);
     return () => {
+      window.removeEventListener("resize", update);
       if (mq.removeEventListener) mq.removeEventListener("change", update);
       else if (mq.removeListener) mq.removeListener(update);
     };
@@ -228,7 +261,10 @@ export default function WorldPage() {
       </main>
 
       {playing && (
-        <div className={"world-play" + (forceRotate && portrait ? " world-play--rotate" : "")}>
+        <div
+          className={"world-play" + (forceRotate && portrait ? " world-play--rotate" : "")}
+          style={forceRotate && portrait && rotBox ? rotBox : undefined}
+        >
           <iframe
             ref={frameRef}
             title="Viva City"
