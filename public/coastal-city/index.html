@@ -10167,6 +10167,89 @@ function mpApplyCar(id) {
   });
 }
 
+/* MAF-PHONE-VEHICLES-V1 : app « Véhicules » du téléphone.
+   Toucher une voiture la fait apparaitre a cote du joueur, ou qu'elle soit. Aucun nouvel envoi reseau :
+   la position passe par la presence existante (voiture garee). Le serveur ne l'accepte que si elle est a
+   moins de 12 m du joueur, et seule une voiture reellement possedee (usableCar) est relayee aux autres. */
+var mpPhoneRefresh = null;
+var mpThumbQ = Promise.resolve();
+const mpThumbCache = new Map();
+
+function mpSummonCar(id) {
+  const v = MP.porsche, def = CAR_DEFS[id];
+  if (!MP.ready || !v) return { ok: false, msg: 'Connexion World en cours, réessaie dans un instant.' };
+  if (!def || !mpOwnsCar(id)) return { ok: false, msg: 'Cette voiture n\u2019est pas dans ton garage.' };
+  if (player.mode === 'drive') return { ok: false, msg: 'Descends de ton véhicule avant d\u2019appeler une voiture.' };
+  if (player.seating || rideCur()) return { ok: false, msg: 'Impossible pendant que tu es assis ou sur un engin.' };
+  const px = player.x, pz = player.z;
+  const fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);   // devant le joueur a pied
+  const rx = -fz, rz = fx;                                        // sur le cote
+  const tries = [[rx, rz, 3.4], [-rx, -rz, 3.4], [fx, fz, 5], [fx, fz, 7], [-fx, -fz, 5], [rx, rz, 5.5], [-rx, -rz, 5.5]];
+  let spot = null;
+  for (const t of tries) {
+    const x = px + t[0] * t[2], z = pz + t[1] * t[2];
+    const onIsl = z > SHORE_Z - 2;
+    if (onIsl ? !islandWalkable(x, z, 3, 3) : (Math.abs(x) > OUTER - 30 || z < -(OUTER - 30))) continue;
+    if (insideAnyCollider(x, z, 2.2)) continue;
+    spot = { x: x, z: z };
+    break;
+  }
+  if (!spot) return { ok: false, msg: 'Pas assez de place ici : avance un peu et réessaie.' };
+  const changed = (MP.carId || CAR_DEFAULT) !== id || v.skinId !== id;
+  v.x = spot.x; v.z = spot.z; v.y = groundY(v.x, v.z);
+  v.yaw = player.yaw + Math.PI;                                   // le nez dans le meme sens que le joueur
+  v.vx = 0; v.vz = 0; v.spin = 0; v.steer = 0; v.throttle = 0; v.brake = 0; v.hand = 0; v.pitch = 0; v.roll = 0;
+  v.occupied = false;
+  MP.lastOwnedCar = v;                                            // c'est cette voiture que la presence envoie aux autres
+  try { localStorage.setItem('maf:world-car', id); } catch (e) { /* optionnel */ }
+  if (changed) mpApplyCar(id);
+  MP.lastSend = -Infinity;                                        // prevenir le serveur tout de suite
+  return { ok: true, name: def.name, changed: changed };
+}
+
+// Image de la voiture pour le telephone : un rendu unique du vrai modele 3D, mis en cache.
+function mpCarThumb(id) {
+  if (mpThumbCache.has(id)) return mpThumbCache.get(id);
+  const job = mpThumbQ.then(async () => {
+    const w = await mpCarModel(id);
+    if (!w) return null;
+    let r = null;
+    try {
+      const W = 360, H = 190;
+      r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+      r.setPixelRatio(1); r.setSize(W, H, false); r.setClearColor(0x000000, 0);
+      r.outputColorSpace = THREE.SRGBColorSpace;
+      r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.05;
+      const sc = new THREE.Scene();
+      try {
+        const mod = await import('three/addons/environments/RoomEnvironment.js');
+        const pm = new THREE.PMREMGenerator(r);
+        sc.environment = pm.fromScene(new mod.RoomEnvironment(), 0.04).texture;
+        pm.dispose();
+      } catch (e) { /* sans reflets */ }
+      sc.add(new THREE.HemisphereLight(0xffffff, 0x9aa0aa, 1.1));
+      const sun = new THREE.DirectionalLight(0xffffff, 1.8); sun.position.set(5, 8, 6); sc.add(sun);
+      const car = w.clone(true); sc.add(car); car.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(car);
+      const c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3());
+      const dist = (s.length() / 2) * 3.3;
+      const cam = new THREE.PerspectiveCamera(26, W / H, 0.1, 200);
+      cam.position.set(c.x + dist * 0.62, c.y + dist * 0.22, c.z + dist * 0.75);
+      cam.lookAt(c);
+      r.render(sc, cam);
+      return r.domElement.toDataURL('image/png');
+    } catch (e) {
+      return null;
+    } finally {
+      if (r) { try { r.dispose(); r.forceContextLoss(); } catch (e) { /* pas grave */ } }
+    }
+  }).catch(() => null);
+  mpThumbQ = job;
+  mpThumbCache.set(id, job);
+  job.then(u => { if (!u) mpThumbCache.delete(id); });   // echec : on pourra reessayer a la prochaine ouverture
+  return job;
+}
+
 function mpCarUi() {
   if (MP.carUi) return;
   const drop = document.getElementById('worldToolsDrop');
@@ -10245,6 +10328,7 @@ function mpCarOwnerUi(pan, sty) {
 }
 
 function mpCarUiRefresh() {
+  if (mpPhoneRefresh) mpPhoneRefresh();   // MAF-PHONE-VEHICLES-V1
   const pan = document.getElementById('worldCarPanel');
   if (!pan) return;
   pan.textContent = '';
@@ -10579,6 +10663,28 @@ function mpWorldNotices(list) {
     '#mafPhone .mp-exit{position:absolute;left:14px;top:12px;width:34px;height:34px;border:0;border-radius:50%;background:#ececef;display:grid;place-items:center;cursor:pointer;padding:0}',
     '#mafPhone .mp-exit svg{width:16px;height:16px}',
     '#mafPhone .mp-page .mp-homebtn i{background:#1b1130}',
+    '#mafPhone .mp-page .mv{display:none;position:absolute;inset:0;flex-direction:column;padding:0 14px;color:#111}',
+    '#mafPhone .mp-page[data-app="vehicules"] .mv{display:flex}',
+    '#mafPhone .mp-page[data-app="vehicules"] .mp-exit{display:none}',
+    '#mafPhone .mv-top{flex:none;height:42px;padding:2px 6px 0;display:flex;align-items:center;justify-content:space-between;font-size:15px;font-weight:700;color:#000}',
+    '#mafPhone .mv-sys{display:flex;align-items:center;gap:6px}',
+    '#mafPhone .mv-batt{height:15px;min-width:30px;padding:0 5px;border:1.5px solid #000;border-radius:8px;font-size:10px;font-weight:800;line-height:12px;text-align:center}',
+    '#mafPhone .mv-title{flex:none;margin:6px 2px 10px;font-size:23px;font-weight:800;letter-spacing:-.4px;line-height:27px;color:#000}',
+    '#mafPhone .mv-search{flex:none;display:flex;align-items:center;gap:6px;height:30px;padding:0 9px;border-radius:15px;background:#e9e9ec;border:1.5px solid #5c5c61}',
+    '#mafPhone .mv-search svg{flex:none;width:15px;height:15px}',
+    '#mafPhone .mv-search input{flex:1;min-width:0;border:0;outline:0;background:none;font-family:inherit;font-size:16px;font-weight:700;line-height:18px;color:#111;-webkit-appearance:none;appearance:none}',
+    '#mafPhone .mv-search input::placeholder{color:#8e8e93}',
+    '#mafPhone .mv-grid{flex:1;min-height:0;margin:8px -4px 0;padding:0 4px 46px;overflow-y:auto;display:grid;grid-template-columns:repeat(2,1fr);grid-auto-rows:min-content;align-content:start;gap:4px 6px;-webkit-overflow-scrolling:touch}',
+    '#mafPhone .mv-car{display:flex;flex-direction:column;align-items:center;padding:0 0 4px;margin:0;border:0;background:none;color:#111;font:inherit;cursor:pointer}',
+    '#mafPhone .mv-car:active .mv-img{filter:brightness(.85)}',
+    '#mafPhone .mv-star{align-self:flex-start;width:22px;height:22px;margin-left:6px;color:transparent}',
+    '#mafPhone .mv-star.on{color:#f5a623}',
+    '#mafPhone .mv-star svg{display:block;width:22px;height:22px}',
+    '#mafPhone .mv-img{display:block;width:100%;height:58px;object-fit:contain;pointer-events:none}',
+    '#mafPhone .mv-name{margin-top:3px;font-size:12px;font-weight:800;line-height:14px;text-align:center;color:#000}',
+    '#mafPhone .mv-add{align-self:center;justify-self:center;margin-top:22px;width:52px;height:52px;padding:0;border:0;border-radius:50%;background:#aeaeb3;display:grid;place-items:center;cursor:pointer}',
+    '#mafPhone .mv-add svg{width:30px;height:30px}',
+    '#mafPhone .mv-empty{grid-column:1/-1;margin-top:20px;text-align:center;font-size:13px;font-weight:600;color:#8e8e93}',
     '@media (max-height:460px){#tBtns{bottom:calc(56px + var(--sa-bottom,env(safe-area-inset-bottom,0px)))}}'
   ].join('\n');
   const st = document.createElement('style'); st.id = 'mafPhoneCss'; st.textContent = css; document.head.appendChild(st);
@@ -10651,7 +10757,13 @@ function mpWorldNotices(list) {
       '<button type="button" class="mp-appb" data-app="' + a[0] + '"><span class="mp-icw"><span class="mp-ic">' + ICONS[a[0]] + '</span>' + (a[2] ? '<span class="mp-badge">' + a[2] + '</span>' : '') + '</span><span class="mp-lbl">' + a[1] + '</span></button>').join('') + '</div>' +
     '<button type="button" class="mp-homebtn" aria-label="Ranger le téléphone"><i></i></button>' +
     '</div>' +
-    '<div class="mp-page" aria-hidden="true"><button type="button" class="mp-exit" aria-label="Sortie">' + X + '</button></div>' +
+    '<div class="mp-page" aria-hidden="true"><button type="button" class="mp-exit" aria-label="Sortie">' + X + '</button>' +
+    '<div class="mv"><div class="mv-top"><span class="mv-time"></span><span class="mv-sys">' + SIGNAL.replace('#fff', '#000') + '<span class="mv-batt">100</span></span></div>' +
+    '<div class="mv-title">Véhicules</div>' +
+    '<label class="mv-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5" fill="none" stroke="#6b6b70" stroke-width="2.6"/><path d="M15 15l6 6" stroke="#6b6b70" stroke-width="2.8" stroke-linecap="round"/></svg>' +
+    '<input type="search" placeholder="Rechercher…" aria-label="Rechercher un véhicule" autocomplete="off" autocapitalize="off" spellcheck="false"></label>' +
+    '<div class="mv-grid"></div></div>' +
+    '<button type="button" class="mp-homebtn" aria-label="Retour à l\u2019écran d\u2019accueil"><i></i></button></div>' +
     '</div></div>';
   document.body.appendChild(root);
 
@@ -10662,7 +10774,8 @@ function mpWorldNotices(list) {
   setName(name);
   const tick = () => {
     const d = new Date();
-    $('.mp-time').textContent = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+    const hm = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+    $('.mp-time').textContent = hm; $('.mv-time').textContent = hm;
     const day = d.toLocaleDateString('fr-FR', { weekday: 'long' });
     $('.mp-day').textContent = day.charAt(0).toUpperCase() + day.slice(1);
   };
@@ -10674,7 +10787,56 @@ function mpWorldNotices(list) {
     root.style.setProperty('--mp-s', s.toFixed(3));
     root.style.setProperty('--mp-ty', (open ? 0 : (DH - PEEK) + sab / s).toFixed(1) + 'px');
   }
-  function closeApp() { page.classList.remove('on'); page.setAttribute('aria-hidden', 'true'); }
+  function closeApp() {
+    page.classList.remove('on'); page.setAttribute('aria-hidden', 'true'); page.removeAttribute('data-app');
+    try { vSearch.blur(); } catch (e) { /* pas grave */ }
+  }
+  function openApp(app) {
+    page.setAttribute('data-app', String(app || ''));
+    page.classList.add('on'); page.setAttribute('aria-hidden', 'false');
+    if (app === 'vehicules') { vSearch.value = ''; vehRender(); mpFetchCars(); }
+  }
+
+  /* MAF-PHONE-VEHICLES-V1 : app Véhicules. Toucher une voiture l'appelle a cote du joueur (voir mpSummonCar). */
+  const vGrid = $('.mv-grid'), vSearch = $('.mv-search input'), vThumbs = new Map();
+  const V_STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.1 1.2-6.5L2.5 9.4l6.6-.9z" fill="currentColor"/></svg>';
+  const V_PLUS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.5v15M4.5 12h15" stroke="#fff" stroke-width="3.4" stroke-linecap="round" fill="none"/></svg>';
+  const V_CAR = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 56"><path d="M8 38c0-6 3-9 9-10l13-3 12-11c2-2 4-3 7-3h26c4 0 7 1 9 3l11 10 12 3c5 1 7 4 7 9v4c0 2-1 3-3 3H11c-2 0-3-1-3-3z" fill="#b7b7bd"/><circle cx="32" cy="43" r="8" fill="#2b2b30"/><circle cx="90" cy="43" r="8" fill="#2b2b30"/><circle cx="32" cy="43" r="3.5" fill="#8e8e93"/><circle cx="90" cy="43" r="3.5" fill="#8e8e93"/></svg>');
+  function vehRender() {
+    if (page.getAttribute('data-app') !== 'vehicules') return;
+    const q = vSearch.value.trim().toLowerCase();
+    const cur = MP.carId || CAR_DEFAULT;
+    const ids = Object.keys(CAR_DEFS).filter(id => mpOwnsCar(id) && (!q || CAR_DEFS[id].name.toLowerCase().indexOf(q) >= 0));
+    vGrid.textContent = '';
+    ids.forEach(id => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'mv-car'; b.setAttribute('data-car', id);
+      b.innerHTML = '<span class="mv-star' + (id === cur ? ' on' : '') + '">' + V_STAR + '</span><img class="mv-img" alt="" draggable="false"><span class="mv-name"></span>';
+      b.querySelector('.mv-name').textContent = CAR_DEFS[id].name;
+      const img = b.querySelector('img');
+      img.src = vThumbs.get(id) || V_CAR;
+      if (!vThumbs.has(id)) mpCarThumb(id).then(u => { if (u) { vThumbs.set(id, u); if (img.isConnected) img.src = u; } });
+      vGrid.appendChild(b);
+    });
+    if (!q) {
+      const add = document.createElement('button');
+      add.type = 'button'; add.className = 'mv-add'; add.setAttribute('aria-label', 'Ajouter un véhicule'); add.innerHTML = V_PLUS;
+      vGrid.appendChild(add);
+    } else if (!ids.length) {
+      const none = document.createElement('div');
+      none.className = 'mv-empty'; none.textContent = 'Aucun véhicule trouvé';
+      vGrid.appendChild(none);
+    }
+  }
+  function vehPick(id) {
+    const res = mpSummonCar(id);
+    if (!res.ok) { toast(res.msg, 'bad'); return; }
+    if (!res.changed) toast(res.name + ' : juste à côté de toi');
+    closeApp(); setOpen(false);
+  }
+  mpPhoneRefresh = vehRender;
+  ['keydown', 'keyup', 'keypress'].forEach(t => vSearch.addEventListener(t, e => { if (e.key !== 'Escape') e.stopPropagation(); }));
+  vSearch.addEventListener('input', vehRender);
   function setOpen(v) {
     open = v;
     root.classList.toggle('open', v);
@@ -10693,9 +10855,13 @@ function mpWorldNotices(list) {
   root.addEventListener('click', e => {
     if (!open) { setOpen(true); return; }
     if (e.target.closest('.mp-exit')) { closeApp(); return; }
+    if (e.target.closest('.mp-page .mp-homebtn')) { closeApp(); return; }
+    const vc = e.target.closest('.mv-car');
+    if (vc) { vehPick(vc.getAttribute('data-car')); return; }
+    if (e.target.closest('.mv-add')) { toast('Les voitures exclusives s\u2019obtiennent en tournoi ou en cadeau.'); return; }
     if (e.target.closest('.mp-homebtn') || e.target.closest('.mp-bar')) { setOpen(false); return; }
     const b = e.target.closest('.mp-appb');
-    if (b) { page.classList.add('on'); page.setAttribute('aria-hidden', 'false'); }
+    if (b) openApp(b.getAttribute('data-app'));
   });
   $('.mp-bar').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(!open); } });
 
