@@ -47,16 +47,3 @@
 .world-start-grid small { display: inline-block; margin-top: 9px; font-size: 12px; font-weight: 700; opacity: .8; }
 .world-start-note strong { display: block; margin-bottom: 5px; }
 @media (max-width: 540px) { .world-start-grid { grid-template-columns: 1fr; } .world-start-guide h2 { font-size: 22px; } }
-
-/* MAF-WORLD-LANDSCAPE-ONLY : telephone a la verticale sans verrouillage possible (iPhone) : le World est tourne de 90 degres. */
-.world-play--rotate {
-  inset: auto;
-  top: 0;
-  left: 100%;
-  width: 100vh;
-  width: 100dvh;
-  height: 100vw;
-  height: 100dvw;
-  transform-origin: 0 0;
-  transform: rotate(90deg);
-}
