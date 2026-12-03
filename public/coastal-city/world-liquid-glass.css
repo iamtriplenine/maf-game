@@ -170,13 +170,13 @@
 
 /* MAF-WORLD-PAYSAGE-V1 : iPhone en mode horizontal. */
 /* 1) L'encoche (gauche ou droite) ne cache plus la minimap, les boutons ni le menu. */
-#hud #statusBar{left:calc(10px + env(safe-area-inset-left,0px))}
-#hud #minimapStack{left:calc(10px + env(safe-area-inset-left,0px))}
-#hud #topMenus{right:calc(10px + env(safe-area-inset-right,0px))}
-#hud #speedo{right:calc(10px + env(safe-area-inset-right,0px))}
-@media (max-width:760px){#hud #missionCard{right:calc(10px + env(safe-area-inset-right,0px))}}
-#worldHubAlerts{right:calc(10px + env(safe-area-inset-right,0px)) !important}
-#worldLudoHubAlerts{left:calc(10px + env(safe-area-inset-left,0px)) !important}
+#hud #statusBar{left:calc(10px + var(--sa-left))}
+#hud #minimapStack{left:calc(10px + var(--sa-left))}
+#hud #topMenus{right:calc(10px + var(--sa-right))}
+#hud #speedo{right:calc(10px + var(--sa-right))}
+@media (max-width:760px){#hud #missionCard{right:calc(10px + var(--sa-right))}}
+#worldHubAlerts{right:calc(10px + var(--sa-right)) !important}
+#worldLudoHubAlerts{left:calc(10px + var(--sa-left)) !important}
 /* 2) Joystick a gauche : le repere "DEPLACER" passe aussi a gauche. */
 @media (orientation:landscape){
   #touch #stickZone::after{right:auto;left:calc(22% - 37px);bottom:calc(18% - 37px)}
@@ -219,10 +219,10 @@
 @media (orientation:landscape) and (max-height:520px){
   #hud{--chat-w:min(210px,28vw)}
   #hud #worldChatPanel{
-    top:calc(10px + env(safe-area-inset-top,0px));
-    bottom:calc(64px + env(safe-area-inset-bottom,0px));
+    top:calc(10px + var(--sa-top));
+    bottom:calc(64px + var(--sa-bottom));
     left:auto;
-    right:calc(166px + env(safe-area-inset-right,0px));
+    right:calc(166px + var(--sa-right));
     width:var(--chat-w);
     height:auto;
     border-radius:16px;
@@ -234,8 +234,8 @@
   /* la carte de livraison se decale a gauche de la colonne quand le chat est ouvert */
   #hud.world-chat-open #missionCard[id]{
     left:auto;transform:none;
-    right:calc(166px + var(--chat-w) + 10px + env(safe-area-inset-right,0px));
-    top:calc(64px + env(safe-area-inset-top,0px));
+    right:calc(166px + var(--chat-w) + 10px + var(--sa-right));
+    top:calc(64px + var(--sa-top));
     width:min(260px,34vw);
   }
 }

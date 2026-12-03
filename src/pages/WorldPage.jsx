@@ -85,12 +85,104 @@ const worldCarsFor = (s) => {
   return own;
 };
 
+// MAF-WORLD-LANDSCAPE-V3 : le World ne se joue qu'a l'horizontale (telephones). Android : plein ecran + verrouillage.
+// iPhone / Safari ne savent pas verrouiller : la page est tournee de 90 degres par CSS (plein ecran) et les marges de securite
+// (encoche) sont envoyees deja tournees au jeu, pour retrouver exactement la mise en page de la vraie rotation du telephone.
+const isPhone = () => !!(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+
+const readInsets = () => {
+  try {
+    const probe = document.createElement("div");
+    probe.style.cssText = "position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)";
+    document.body.appendChild(probe);
+    const cs = window.getComputedStyle(probe);
+    const out = {
+      top: parseFloat(cs.paddingTop) || 0,
+      right: parseFloat(cs.paddingRight) || 0,
+      bottom: parseFloat(cs.paddingBottom) || 0,
+      left: parseFloat(cs.paddingLeft) || 0,
+    };
+    document.body.removeChild(probe);
+    return out;
+  } catch {
+    return { top: 0, right: 0, bottom: 0, left: 0 };
+  }
+};
+
+const measureRotBox = () => {
+  const W = window.innerWidth;
+  const H = window.innerHeight;
+  return {
+    inset: "auto",
+    top: "0px",
+    left: W + "px",
+    width: H + "px",
+    height: W + "px",
+    transformOrigin: "0 0",
+    transform: "rotate(90deg)",
+  };
+};
+
+const enterLandscapeOnly = async () => {
+  try {
+    const el = document.documentElement;
+    if (el.requestFullscreen && !document.fullscreenElement) await el.requestFullscreen();
+  } catch {
+    /* pas grave */
+  }
+  const result = await lockLandscape(true);
+  return !!(result && result.ok);
+};
+
 export default function WorldPage() {
   const [playing, setPlaying] = useState(false);
   const frameRef = useRef(null);
+  const [forceRotate, setForceRotate] = useState(false);
+  const [portrait, setPortrait] = useState(false);
+  const [rotBox, setRotBox] = useState(null);
+
+  useEffect(() => {
+    if (!window.matchMedia) return undefined;
+    const mq = window.matchMedia("(orientation: portrait)");
+    const update = () => {
+      setPortrait(mq.matches && isPhone());
+      setRotBox(measureRotBox());
+    };
+    update();
+    window.addEventListener("resize", update);
+    if (mq.addEventListener) mq.addEventListener("change", update);
+    else if (mq.addListener) mq.addListener(update);
+    return () => {
+      window.removeEventListener("resize", update);
+      if (mq.removeEventListener) mq.removeEventListener("change", update);
+      else if (mq.removeListener) mq.removeListener(update);
+    };
+  }, []);
+
+  // En rotation forcee, le jeu recoit les marges de securite deja tournees (comme en vraie rotation) ; sinon il garde les siennes.
+  const sendInsets = () => {
+    try {
+      const win = frameRef.current && frameRef.current.contentWindow;
+      if (!win) return;
+      let value = null;
+      if (forceRotate && portrait) {
+        const s = readInsets();
+        value = { top: 0, right: s.top, bottom: Math.min(s.bottom, 21), left: s.top };
+      }
+      win.postMessage({ mafWorldInsets: value }, window.location.origin);
+    } catch {
+      /* iframe pas prete */
+    }
+  };
+
+  useEffect(() => {
+    if (playing) sendInsets();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playing, forceRotate, portrait, rotBox]);
 
   const enter = () => {
-    tryFullscreen();
+    setForceRotate(true); // tant que le verrouillage n'a pas reussi, on tourne la page si le telephone est a la verticale
+    void enterLandscapeOnly().then((ok) => setForceRotate(!ok));
     try {
       window.history.pushState({ mafWorld: true }, "");
     } catch {
@@ -151,6 +243,7 @@ export default function WorldPage() {
     // Si le joueur quitte le plein ecran, l'orientation est liberee : on previent le jeu pour remettre le bouton a jour.
     const onFs = () => {
       if (document.fullscreenElement) return;
+      setForceRotate(true);
       try {
         frameRef.current.contentWindow.postMessage({ mafWorldOrientationResult: { ok: true, locked: false, silent: true } }, window.location.origin);
       } catch { /* pas grave */ }
@@ -196,13 +289,17 @@ export default function WorldPage() {
       </main>
 
       {playing && (
-        <div className="world-play">
+        <div
+          className={"world-play" + (forceRotate && portrait ? " world-play--rotate" : "")}
+          style={forceRotate && portrait && rotBox ? rotBox : undefined}
+        >
           <iframe
             ref={frameRef}
             title="Viva City"
             src={GAME_URL}
             allow="fullscreen; autoplay"
             onLoad={() => {
+              sendInsets();
               try {
                 frameRef.current.contentWindow.focus();
               } catch {

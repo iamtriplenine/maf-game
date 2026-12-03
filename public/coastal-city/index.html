@@ -16,6 +16,7 @@
 }
 </script>
 <style>
+:root{--sa-top:env(safe-area-inset-top,0px);--sa-right:env(safe-area-inset-right,0px);--sa-bottom:env(safe-area-inset-bottom,0px);--sa-left:env(safe-area-inset-left,0px)}
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#08111c;color:#eaf2fb;
     font-family:'Segoe UI',system-ui,-apple-system,sans-serif;-webkit-user-select:none;user-select:none;
@@ -40,22 +41,22 @@
     cursor:pointer;min-height:44px;min-width:44px;margin-top:12px}
 
   /* ---------- HUD ---------- */
-  #hud{--minimap-size:164px;--minimap-top:calc(64px + env(safe-area-inset-top));--minimap-extent:calc(var(--minimap-size) + 14px);
+  #hud{--minimap-size:164px;--minimap-top:calc(64px + var(--sa-top));--minimap-extent:calc(var(--minimap-size) + 14px);
     position:fixed;inset:0;z-index:20;pointer-events:none}
   #hud .panel{position:absolute;background:rgba(6,16,26,.62);backdrop-filter:blur(7px);-webkit-backdrop-filter:blur(7px);
     border:1px solid rgba(255,255,255,.14);border-radius:12px}
 
-  #statusBar{left:10px;top:calc(10px + env(safe-area-inset-top));padding:8px 12px;display:flex;gap:14px;align-items:center;
+  #statusBar{left:10px;top:calc(10px + var(--sa-top));padding:8px 12px;display:flex;gap:14px;align-items:center;
     font:600 14px/1.2 ui-monospace,Menlo,Consolas,monospace}
   #statusBar .st{display:flex;flex-direction:column;gap:2px}
   #statusBar .lbl{font:500 9px/1 'Segoe UI',system-ui,sans-serif;letter-spacing:1.2px;opacity:.62;text-transform:uppercase}
   #statusBar .val{font-size:15px}
   #cashVal{color:#8ce99a}
 
-  #topMenus{position:absolute;right:10px;top:calc(10px + env(safe-area-inset-top));z-index:2;display:flex;align-items:flex-start;gap:8px}
+  #topMenus{position:absolute;right:10px;top:calc(10px + var(--sa-top));z-index:2;display:flex;align-items:flex-start;gap:8px}
   .world-top-menu{display:flex;flex-direction:column;align-items:flex-end;gap:8px;pointer-events:auto}
   .world-top-drop{display:flex;flex-direction:column;gap:8px;overflow:hidden;max-height:0;opacity:0;pointer-events:none;transition:max-height .22s ease,opacity .18s ease}
-  .world-top-menu.open .world-top-drop{max-height:calc(100vh - 76px - env(safe-area-inset-top));max-height:calc(100dvh - 76px - env(safe-area-inset-top));overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;scrollbar-width:none;opacity:1;pointer-events:auto} /*MAF-MENU-SCROLL-V1*/
+  .world-top-menu.open .world-top-drop{max-height:calc(100vh - 76px - var(--sa-top));max-height:calc(100dvh - 76px - var(--sa-top));overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;scrollbar-width:none;opacity:1;pointer-events:auto} /*MAF-MENU-SCROLL-V1*/
   .world-top-drop::-webkit-scrollbar{display:none}
   .world-top-drop>*{flex:none}
   @media (orientation:landscape){.world-top-menu.open .world-top-drop{padding-bottom:6px}}
@@ -73,18 +74,18 @@
   /* MAF-FOOD-V1: bouton discret sur le comptoir, identique aux controles des sieges. */
   /* MAF-FOOD-FIX-V2 : bouton toujours visible sur l'ecran lorsque le joueur
      se trouve du bon cote du comptoir, meme si la caisse est hors camera. */
-  #worldEatButton{position:absolute;left:50%;top:auto;bottom:calc(88px + env(safe-area-inset-bottom));
+  #worldEatButton{position:absolute;left:50%;top:auto;bottom:calc(88px + var(--sa-bottom));
     z-index:25;transform:translateX(-50%);min-width:172px;min-height:46px;padding:8px 14px;
     border-radius:24px;border:1px solid #ffd166;background:rgba(8,20,32,.95);
     color:#fff;font:700 14px/1.2 'Segoe UI',system-ui,sans-serif;
     box-shadow:0 3px 16px #0009;cursor:pointer;pointer-events:auto;touch-action:manipulation}
-  #worldHubButton{position:absolute;left:50%;top:auto;bottom:calc(88px + env(safe-area-inset-bottom));
+  #worldHubButton{position:absolute;left:50%;top:auto;bottom:calc(88px + var(--sa-bottom));
     z-index:25;transform:translateX(-50%);min-width:190px;min-height:46px;padding:8px 16px;
     border-radius:24px;border:1px solid #5ee7ff;background:rgba(6,20,34,.95);
     color:#fff;font:700 14px/1.2 'Segoe UI',system-ui,sans-serif;
     box-shadow:0 0 18px #5ee7ff66,0 3px 16px #0009;cursor:pointer;pointer-events:auto;touch-action:manipulation}
   #worldHubButton[hidden]{display:none}
-  #worldHubPanel{position:absolute;left:50%;bottom:calc(150px + env(safe-area-inset-bottom));z-index:26;
+  #worldHubPanel{position:absolute;left:50%;bottom:calc(150px + var(--sa-bottom));z-index:26;
     transform:translateX(-50%);width:min(92vw,380px);padding:14px 16px;border-radius:18px;
     border:1px solid #5ee7ff;background:rgba(6,18,30,.94);color:#fff;
     font:14px/1.4 'Segoe UI',system-ui,sans-serif;box-shadow:0 0 26px #5ee7ff55,0 6px 24px #000a;
@@ -110,7 +111,7 @@
     background:rgba(8,20,32,.84);border:1px solid rgba(255,227,178,.62);pointer-events:none}
   .world-seat-button svg{position:relative;pointer-events:none}
   .world-seat-button:is(:hover,:focus-visible,[data-focused])::before{background:#34485b;border-color:#ffd166}
-  #worldStandButton{position:absolute;left:50%;bottom:calc(14px + env(safe-area-inset-bottom));transform:translateX(-50%);
+  #worldStandButton{position:absolute;left:50%;bottom:calc(14px + var(--sa-bottom));transform:translateX(-50%);
     min-height:40px;padding:0 14px;border-radius:20px;border:1px solid rgba(255,227,178,.5);
     background:rgba(8,20,32,.87);color:#fff1d2;font:600 13px/1 system-ui,sans-serif;cursor:pointer;
     pointer-events:auto;touch-action:manipulation}
@@ -176,7 +177,7 @@
   #wwSubmit.lga-glass{background-color:transparent !important}
   #wwSubmit:disabled{opacity:.5;cursor:default}
   #wwCard button:focus-visible{outline:3px solid #ffd166;outline-offset:2px}
-  #missionCard{left:50%;top:calc(10px + env(safe-area-inset-top));transform:translateX(-50%);padding:9px 15px;
+  #missionCard{left:50%;top:calc(10px + var(--sa-top));transform:translateX(-50%);padding:9px 15px;
     text-align:center;min-width:216px;max-width:min(94vw,430px)}
   #missionCard .mtitle{font:700 13px/1.3 'Segoe UI',system-ui;letter-spacing:.4px}
   #missionCard .msub{font:500 12px/1.4 'Segoe UI',system-ui;opacity:.82;margin-top:2px}
@@ -187,7 +188,7 @@
   #missionCard.urgent{border-color:rgba(255,107,107,.7);animation:ccpulse .9s ease-in-out infinite}
   @keyframes ccpulse{0%,100%{box-shadow:0 0 0 0 rgba(255,107,107,0)}50%{box-shadow:0 0 0 5px rgba(255,107,107,.22)}}
 
-  #speedo{right:10px;bottom:calc(184px + env(safe-area-inset-bottom));padding:8px 13px;text-align:right;min-width:104px}
+  #speedo{right:10px;bottom:calc(184px + var(--sa-bottom));padding:8px 13px;text-align:right;min-width:104px}
   #speedo .sv{font:700 27px/1 ui-monospace,Menlo,Consolas,monospace;letter-spacing:-1px}
   #speedo .su{font:600 9px/1 'Segoe UI',system-ui;letter-spacing:1.6px;opacity:.65;text-transform:uppercase}
   #speedo .gear{font:700 11px/1 'Segoe UI',system-ui;letter-spacing:1px;margin-top:5px;color:#ffd166}
@@ -234,11 +235,11 @@
   #worldMapDialog #worldMapClose{width:34px;flex:none;border-radius:50%}
   #worldMapDialog #worldMapClear{margin-left:0}
   @media (orientation:landscape){
-    #worldMapDialog{width:min(calc(100vw - 24px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px)),calc(100vh - 38px),640px);
-      width:min(calc(100vw - 24px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px)),calc(100dvh - 38px),640px);
-      height:calc(100vh - 12px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));
-      height:calc(100dvh - 12px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));max-height:710px;
-      top:env(safe-area-inset-top,0px);bottom:env(safe-area-inset-bottom,0px);left:env(safe-area-inset-left,0px);right:env(safe-area-inset-right,0px)}
+    #worldMapDialog{width:min(calc(100vw - 24px - var(--sa-left) - var(--sa-right)),calc(100vh - 38px),640px);
+      width:min(calc(100vw - 24px - var(--sa-left) - var(--sa-right)),calc(100dvh - 38px),640px);
+      height:calc(100vh - 12px - var(--sa-top) - var(--sa-bottom));
+      height:calc(100dvh - 12px - var(--sa-top) - var(--sa-bottom));max-height:710px;
+      top:var(--sa-top);bottom:var(--sa-bottom);left:var(--sa-left);right:var(--sa-right)}
   }
   @media (orientation:landscape) and (max-height:360px){
     #worldMapDialog .world-map-head{padding:4px 8px;min-height:36px}
@@ -289,13 +290,13 @@
     background:rgba(6,11,20,.50);color:#fff;font:16px/1 system-ui,sans-serif;touch-action:manipulation}
   #worldChatText::placeholder{font-size:11px;color:#c9bdd7}
 
-  #prompt{pointer-events:auto;cursor:pointer;position:absolute;left:50%;bottom:calc(26vh + env(safe-area-inset-bottom));transform:translateX(-50%);
+  #prompt{pointer-events:auto;cursor:pointer;position:absolute;left:50%;bottom:calc(26vh + var(--sa-bottom));transform:translateX(-50%);
     background:rgba(6,16,26,.78);border:1px solid rgba(255,255,255,.22);border-radius:11px;padding:9px 16px;
     font:600 14px/1.3 'Segoe UI',system-ui;text-align:center;white-space:nowrap;transition:opacity .16s}
   #prompt kbd{background:#ffd166;color:#101b26;border-radius:5px;padding:2px 7px;font:700 13px/1 ui-monospace,Menlo,monospace;
     margin:0 2px;display:inline-block}
 
-  #toastWrap{position:absolute;left:50%;bottom:calc(38vh + env(safe-area-inset-bottom));transform:translateX(-50%);
+  #toastWrap{position:absolute;left:50%;bottom:calc(38vh + var(--sa-bottom));transform:translateX(-50%);
     display:flex;flex-direction:column;gap:6px;align-items:center;width:min(92vw,440px)}
   .toast{background:rgba(8,20,32,.9);border:1px solid rgba(255,255,255,.2);border-radius:10px;padding:9px 15px;
     font:600 13px/1.4 'Segoe UI',system-ui;text-align:center;animation:ccIn .2s ease-out}
@@ -326,7 +327,7 @@
     border:2px solid rgba(255,255,255,.75);left:0;top:0;margin:-30px 0 0 -30px;opacity:0;transition:opacity .14s;
     pointer-events:none;will-change:transform}
   #lookZone{display:none}
-  #tBtns{position:absolute;right:calc(10px + env(safe-area-inset-right));bottom:calc(190px + env(safe-area-inset-bottom));
+  #tBtns{position:absolute;right:calc(10px + var(--sa-right));bottom:calc(190px + var(--sa-bottom));
     display:flex;flex-direction:column-reverse;gap:11px;pointer-events:auto}
   #tBtns .row{display:flex;gap:11px;justify-content:flex-end}
   .tbtn{width:66px;height:66px;min-width:44px;min-height:44px;border-radius:50%;border:2px solid rgba(255,255,255,.34);
@@ -386,26 +387,26 @@
   @media (max-width:760px){
     #hud{--minimap-size:118px}
     #worldComms{min-height:38px}
-    #speedo{bottom:calc(148px + env(safe-area-inset-bottom));min-width:88px;padding:6px 10px}
+    #speedo{bottom:calc(148px + var(--sa-bottom));min-width:88px;padding:6px 10px}
     #speedo .sv{font-size:22px}
     #statusBar{gap:10px;padding:6px 9px}
     #statusBar .val{font-size:13px}
-    #missionCard{left:auto;right:10px;transform:none;top:calc(64px + env(safe-area-inset-top));min-width:0;width:min(calc(100vw - 150px),300px)}
+    #missionCard{left:auto;right:10px;transform:none;top:calc(64px + var(--sa-top));min-width:0;width:min(calc(100vw - 150px),300px)}
     #hud.world-chat-open #missionCard{top:calc(var(--minimap-top) + var(--minimap-extent) + 7px)}
     #prompt{font-size:13px;white-space:normal;max-width:min(92vw,340px)}
     #toastWrap{width:min(92vw,340px)}
   }
   /* portrait phones: keep messages clear of the thumb buttons on the lower right */
   @media (max-width:760px) and (orientation:portrait){
-    #prompt{bottom:calc(52vh + env(safe-area-inset-bottom))}
-    #toastWrap{bottom:calc(61vh + env(safe-area-inset-bottom))}
+    #prompt{bottom:calc(52vh + var(--sa-bottom))}
+    #toastWrap{bottom:calc(61vh + var(--sa-bottom))}
   }
   @media (max-height:460px){
-    #tBtns{bottom:calc(10px + env(safe-area-inset-bottom))}
+    #tBtns{bottom:calc(10px + var(--sa-bottom))}
     #hud{--minimap-size:92px}
-    #speedo{bottom:calc(112px + env(safe-area-inset-bottom))}
-    #prompt{bottom:calc(10px + env(safe-area-inset-bottom));max-width:min(50vw,340px)}
-    #toastWrap{bottom:calc(62px + env(safe-area-inset-bottom));width:min(50vw,340px)}
+    #speedo{bottom:calc(112px + var(--sa-bottom))}
+    #prompt{bottom:calc(10px + var(--sa-bottom));max-width:min(50vw,340px)}
+    #toastWrap{bottom:calc(62px + var(--sa-bottom));width:min(50vw,340px)}
   }
   @media (prefers-reduced-motion:reduce){
     #missionCard.urgent{animation:none}
@@ -627,7 +628,7 @@
 
 <style id="mafSettingsStyle">
 #menu.modal{padding:0;overflow:hidden;background:#07151db8;align-items:stretch;justify-content:stretch}
-#menuSheet.sheet{box-sizing:border-box;width:100%;max-width:none;height:100%;max-height:none;border-radius:0;padding:calc(14px + env(safe-area-inset-top,0px)) calc(16px + env(safe-area-inset-right,0px)) calc(18px + env(safe-area-inset-bottom,0px)) calc(16px + env(safe-area-inset-left,0px));overflow:auto;overscroll-behavior:contain;background:#102b37db;touch-action:pan-y;color:#eef8ff}
+#menuSheet.sheet{box-sizing:border-box;width:100%;max-width:none;height:100%;max-height:none;border-radius:0;padding:calc(14px + var(--sa-top)) calc(16px + var(--sa-right)) calc(18px + var(--sa-bottom)) calc(16px + var(--sa-left));overflow:auto;overscroll-behavior:contain;background:#102b37db;touch-action:pan-y;color:#eef8ff}
 #menuSheet .maf-settings-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 #menuSheet .maf-settings-tabs{display:flex;gap:8px;margin:12px 0 16px;position:sticky;top:0;z-index:2;background:#18313be8;padding:6px;border-radius:14px}
 #menuSheet .maf-settings-tabs button{flex:1;min-height:44px;border:1px solid #ffffff35;background:#ffffff10;color:inherit;border-radius:10px;font:600 14px system-ui;cursor:pointer}
@@ -718,7 +719,7 @@
   </div>
 </div>
 
-<div id="perfHud" style="position:fixed;left:10px;bottom:calc(10px + env(safe-area-inset-bottom));
+<div id="perfHud" style="position:fixed;left:10px;bottom:calc(10px + var(--sa-bottom));
   z-index:24;background:rgba(6,16,26,.7);border-radius:9px;padding:7px 10px;
   font:11px/1.5 ui-monospace,Menlo,Consolas,monospace;pointer-events:none;white-space:pre"></div>
 
@@ -4816,7 +4817,7 @@ function hub3Style() {
   if (HUB3.styled) return; HUB3.styled = true;
   const s = document.createElement('style');
   s.textContent =
-    '#worldHubAlerts{position:absolute;top:calc(64px + env(safe-area-inset-top));right:10px;z-index:27;' +
+    '#worldHubAlerts{position:absolute;top:calc(64px + var(--sa-top));right:10px;z-index:27;' +
       'display:flex;flex-direction:column;gap:8px;width:min(88vw,300px);pointer-events:none}' +
     '#worldHubAlerts .hub-card{pointer-events:auto;padding:10px 12px;border-radius:14px;border:1px solid #5ee7ff;' +
       'background:rgba(6,18,30,.93);color:#fff;font:13px/1.35 "Segoe UI",system-ui,sans-serif;box-shadow:0 0 18px #5ee7ff55,0 4px 16px #0009}' +
@@ -4997,7 +4998,7 @@ function ludoHubInit() {
   }
   scene.add(group);
   const style=document.createElement('style');
-  style.textContent='#worldLudoHubButton{position:absolute;left:50%;bottom:calc(142px + env(safe-area-inset-bottom));'+
+  style.textContent='#worldLudoHubButton{position:absolute;left:50%;bottom:calc(142px + var(--sa-bottom));'+
     'transform:translateX(-50%);z-index:23;background:#25183feF;color:#fff;border:1px solid #c69aff;'+
     'border-radius:20px;padding:12px 22px;font:700 14px system-ui;cursor:pointer}'+
     '#worldLudoHubButton[hidden],#worldLudoHubPanel[hidden]{display:none!important}'+
@@ -5011,7 +5012,7 @@ function ludoHubInit() {
     'border-radius:9px;border:1px solid #c69aff;background:#1a1330;color:white}'+
     '#worldLudoHubPanel .ludo-room{padding:10px;margin:8px 0;border:1px solid #7953ac;border-radius:10px}'+
     '#worldLudoHubPanel button:disabled{opacity:.5}'+
-    '#worldLudoHubAlerts{position:absolute;top:calc(64px + env(safe-area-inset-top));left:10px;'+
+    '#worldLudoHubAlerts{position:absolute;top:calc(64px + var(--sa-top));left:10px;'+
     'z-index:28;max-width:300px;color:white;font:13px system-ui}'+
     '#worldLudoHubAlerts .ludo-card{background:#201734f5;border:1px solid #c69aff;'+
     'border-radius:12px;padding:12px;margin-bottom:8px}'+
@@ -5172,7 +5173,7 @@ function plazaInit() {
   PLAZA.group=g;scene.add(g);
   plazaRankingInit(g);
   const style=document.createElement('style');style.textContent=
-    '#mafPlazaButton{position:absolute;left:50%;bottom:calc(190px + env(safe-area-inset-bottom));'+
+    '#mafPlazaButton{position:absolute;left:50%;bottom:calc(190px + var(--sa-bottom));'+
     'transform:translateX(-50%);z-index:24;padding:12px 16px;border-radius:22px;'+
     'border:1px solid #81f5fa;background:rgba(7,25,43,.92);color:#fff;font:700 14px system-ui;'+
     'cursor:pointer;box-shadow:0 0 22px #4ae9fd77;pointer-events:auto}'+
@@ -5450,7 +5451,7 @@ function beachLoungeInit() {
   sign.renderOrder=13;group.add(sign);L.sign=sign;
   L.group=group;scene.add(group);
   const style=document.createElement('style');style.textContent=
-    '#mafBeachLoungeButton{position:absolute;left:50%;bottom:calc(190px + env(safe-area-inset-bottom));'+
+    '#mafBeachLoungeButton{position:absolute;left:50%;bottom:calc(190px + var(--sa-bottom));'+
     'transform:translateX(-50%);z-index:24;padding:12px 17px;border-radius:22px;'+
     'border:1px solid #8eeaff;background:rgba(7,30,42,.87);color:#fff;'+
     'font:700 13px system-ui;box-shadow:0 0 18px #42d9ff66;pointer-events:auto;cursor:pointer}'+
@@ -8113,9 +8114,9 @@ function bbOpenDialog() {
 
 function bbBuildUI() {
   const st = document.createElement('style');
-  st.textContent = '.bb-btn{position:fixed;left:50%;bottom:calc(150px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:30;padding:.7em 1.1em;border-radius:999px;background:rgba(5,3,15,.9);color:#fff;border:1px solid rgba(198,138,255,.65);font:600 14px system-ui,sans-serif}'
+  st.textContent = '.bb-btn{position:fixed;left:50%;bottom:calc(150px + var(--sa-bottom));transform:translateX(-50%);z-index:30;padding:.7em 1.1em;border-radius:999px;background:rgba(5,3,15,.9);color:#fff;border:1px solid rgba(198,138,255,.65);font:600 14px system-ui,sans-serif}'
     + '.bb-ov{position:fixed;inset:0;z-index:40;touch-action:none}'
-    + '.bb-panel{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:41;width:min(94vw,420px);background:rgba(5,3,15,.92);color:#fff;border:1px solid rgba(198,138,255,.45);border-radius:14px;padding:12px;font:13px/1.4 system-ui,sans-serif}'
+    + '.bb-panel{position:fixed;left:50%;bottom:calc(20px + var(--sa-bottom));transform:translateX(-50%);z-index:41;width:min(94vw,420px);background:rgba(5,3,15,.92);color:#fff;border:1px solid rgba(198,138,255,.45);border-radius:14px;padding:12px;font:13px/1.4 system-ui,sans-serif}'
     + '.bb-panel p{margin:0 0 8px;color:#d9d3ee}.bb-row{display:flex;gap:8px}'
     + '.bb-panel select{width:100%;margin-bottom:8px;padding:.6em;border-radius:10px;border:1px solid rgba(198,138,255,.5);background:#1a1433;color:#fff;font:600 13px system-ui,sans-serif}'
     + '.bb-panel button{flex:1;padding:.75em .4em;border-radius:10px;border:1px solid rgba(198,138,255,.5);background:#1a1433;color:#fff;font:600 13px system-ui,sans-serif}'
@@ -10528,6 +10529,18 @@ function mpWorldNotices(list) {
     if (e.detail?.action !== 'send-money') return;
     e.preventDefault();                                  // remplace le toast "Bientot disponible" de l'etape 1
     open(e.detail.players || []);
+  });
+})();
+/* MAF-WORLD-INSETS-V1 : en rotation forcee (iPhone), la page parente envoie les marges de securite deja tournees. */
+(function () {
+  const root = document.documentElement;
+  addEventListener('message', e => {
+    if (e.origin !== location.origin || e.source !== window.parent || !e.data || !('mafWorldInsets' in e.data)) return;
+    const v = e.data.mafWorldInsets;
+    ['top', 'right', 'bottom', 'left'].forEach(n => {
+      if (v && typeof v[n] === 'number' && isFinite(v[n])) root.style.setProperty('--sa-' + n, Math.max(0, v[n]) + 'px');
+      else root.style.removeProperty('--sa-' + n);
+    });
   });
 })();
 /* MAF-WORLD-ROTATE-V1 : bouton "ecran a l'horizontale" (telephones). La page parente fait le verrouillage. */
