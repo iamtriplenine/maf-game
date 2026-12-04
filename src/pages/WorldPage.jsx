@@ -9,7 +9,7 @@ import "../styles/world.css";
 // Page "World" : on arrive sur un ecran calme avec un bouton "Acceder au monde".
 // Le jeu (Viva City 3D, dans public/viva-city) ne s'ouvre qu'apres l'appui sur ce bouton,
 // en plein ecran, pour ne jamais le lancer par erreur en touchant l'onglet World.
-const GAME_URL = `${import.meta.env.BASE_URL}coastal-city/index.html?v=35`;
+const GAME_URL = `${import.meta.env.BASE_URL}coastal-city/index.html?v=36`;
 
 const tryFullscreen = () => {
   try {
@@ -140,6 +140,40 @@ export default function WorldPage() {
   const [forceRotate, setForceRotate] = useState(false);
   const [portrait, setPortrait] = useState(false);
   const [rotBox, setRotBox] = useState(null);
+
+  // MAF-TOUCH-LOCK-V1 : pendant le jeu, la page parente ne defile ni ne se soulève jamais
+  // (un doigt qui glissait trop bas laissait voir le menu "Entrer dans le monde" et faisait sortir du jeu).
+  useEffect(() => {
+    if (!playing) return undefined;
+    const html = document.documentElement;
+    const body = document.body;
+    const y = window.scrollY || 0;
+    const prev = {
+      hOver: html.style.overflow, hObs: html.style.overscrollBehavior,
+      bOver: body.style.overflow, bObs: body.style.overscrollBehavior,
+      bPos: body.style.position, bTop: body.style.top, bW: body.style.width,
+    };
+    html.style.overflow = "hidden";
+    html.style.overscrollBehavior = "none";
+    body.style.overflow = "hidden";
+    body.style.overscrollBehavior = "none";
+    body.style.position = "fixed";
+    body.style.top = "-" + y + "px";
+    body.style.width = "100%";
+    const stop = (e) => e.preventDefault();
+    document.addEventListener("touchmove", stop, { passive: false });
+    return () => {
+      document.removeEventListener("touchmove", stop);
+      html.style.overflow = prev.hOver;
+      html.style.overscrollBehavior = prev.hObs;
+      body.style.overflow = prev.bOver;
+      body.style.overscrollBehavior = prev.bObs;
+      body.style.position = prev.bPos;
+      body.style.top = prev.bTop;
+      body.style.width = prev.bW;
+      window.scrollTo(0, y);
+    };
+  }, [playing]);
 
   useEffect(() => {
     if (!window.matchMedia) return undefined;

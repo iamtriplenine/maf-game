@@ -10870,6 +10870,22 @@ function mpWorldNotices(list) {
     if (e.data.mafWorldInit.myPseudo) setName(e.data.mafWorldInit.myPseudo);
   });
 })();
+/* MAF-TOUCH-LOCK-V1 : l'ecran du jeu ne doit jamais defiler ni se soulever (un doigt qui glissait trop bas
+   faisait bouger la page parente). Seules les zones vraiment defilables (menus, chat, champs) gardent leur defilement. */
+(function () {
+  const scrollable = el => {
+    for (let n = el; n && n.nodeType === 1 && n !== document.documentElement; n = n.parentElement) {
+      const tag = n.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+      const cs = getComputedStyle(n);
+      if ((cs.overflowY === 'auto' || cs.overflowY === 'scroll') && n.scrollHeight > n.clientHeight + 1) return true;
+      if ((cs.overflowX === 'auto' || cs.overflowX === 'scroll') && n.scrollWidth > n.clientWidth + 1) return true;
+    }
+    return false;
+  };
+  document.addEventListener('touchmove', e => { if (!scrollable(e.target)) e.preventDefault(); }, { passive: false });
+  ['gesturestart', 'gesturechange', 'gestureend'].forEach(t => document.addEventListener(t, e => e.preventDefault(), { passive: false }));
+})();
 /* MAF-WORLD-ROTATE-V1 : bouton "ecran a l'horizontale" (telephones). La page parente fait le verrouillage. */
 (function () {
   const btn = document.getElementById('btnWorldRotate');
