@@ -50,7 +50,7 @@ async function request(path, { method = "GET", body, token, headers = {}, respon
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         body: body ? JSON.stringify(body) : undefined,
-        signal: AbortSignal.timeout(WAIT_LIMIT),
+        signal: AbortSignal.timeout(responseType === "blob" && path.startsWith("/api/owner/") ? 30 * 60 * 1000 : WAIT_LIMIT), // MAF-DB-EXPORT-V2 : sauvegardes proprietaire = gros fichiers (30 min max)
       });
     } catch (error) {
       const canRetry = method === "GET" && networkRetries < 3 && Date.now() - start < WAIT_LIMIT - 8000;
