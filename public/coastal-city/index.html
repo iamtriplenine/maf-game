@@ -197,7 +197,7 @@
   #minimapStack > .panel{position:relative;min-width:0}
   #hud #minimapWrap{display:block;width:var(--minimap-extent);padding:6px;border-radius:50%;color:#eaf2fb;
     border-color:rgba(187,219,239,.36);overflow:hidden;pointer-events:auto;cursor:zoom-in;touch-action:manipulation}
-  #minimap{display:block;width:var(--minimap-size);height:var(--minimap-size);border-radius:50%;background:#0d2233}
+  #minimap{display:block;width:var(--minimap-size);height:var(--minimap-size);border-radius:50%;background:#0e0626}
   .world-compass-letter{position:absolute;display:grid;place-items:center;width:16px;height:16px;border-radius:50%;
     background:rgba(8,20,31,.84);color:#e8f2ff;font:800 9px/1 system-ui,sans-serif;pointer-events:none}
   .world-compass-n{top:3px;left:50%;transform:translateX(-50%);color:#86f3d9}
@@ -211,7 +211,7 @@
   .world-map-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 11px}
   .world-map-head h2{margin:0;font-size:16px}
   #worldMapHint{margin:3px 0 0;color:#bdd2e3;font:600 11px/1.3 system-ui,sans-serif}
-  .world-map-frame{position:relative;min-width:0;min-height:0;overflow:hidden;background:#12283a}
+  .world-map-frame{position:relative;min-width:0;min-height:0;overflow:hidden;background:#0e0626}
   #worldMapCanvas{display:block;width:100%;height:100%;cursor:crosshair;touch-action:none;outline-offset:-3px}
   #worldMapCanvas:active{cursor:grabbing}
   .world-map-north{position:absolute;right:9px;top:9px;display:grid;place-items:center;gap:1px;width:31px;height:37px;
@@ -225,7 +225,7 @@
   #worldMapClear{margin-left:auto;font-size:16px}
   /* MAF-WORLD-MAP-V6 : carte compacte, verre liquide et commandes tactiles */
   #worldMapDialog{box-sizing:border-box;width:min(94vw,640px);height:min(90vh,710px);height:min(90dvh,710px);
-    border-radius:22px;background:rgba(12,28,43,.68);backdrop-filter:blur(12px) saturate(1.35);-webkit-backdrop-filter:blur(12px) saturate(1.35)}
+    border-radius:22px;background:rgba(18,6,46,.72);backdrop-filter:blur(12px) saturate(1.35);-webkit-backdrop-filter:blur(12px) saturate(1.35)}
   #worldMapDialog::backdrop{background:rgba(5,13,22,.18)}
   #worldMapDialog .world-map-frame{margin:0 7px;border-radius:15px;border:1px solid rgba(225,240,255,.24)}
   #worldMapDialog .world-map-head{padding:7px 10px;min-height:43px;box-sizing:border-box}
@@ -6033,34 +6033,102 @@ const mm = {
   viewer: { x: 0, z: (WORLD_MAP_SOUTH - OUTER) / 2, zoom: 1, angle: 0 }
 };
 
+/* MAF-NEON-MAP-V1 : carte neon (fond violet, routes cyan / roses / violettes).
+   Le sol est dessine une seule fois ; les routes sont retracees en vectoriel a chaque image pour rester nettes au zoom. */
+const NEON = { land: '#1b0d3f', city: '#220f50', water: '#0e0626', beach: '#2b1660', shore: '#7b5bff',
+  build: 'rgba(120,92,230,.24)', buildEdge: 'rgba(160,132,255,.42)', park: 'rgba(52,96,210,.30)',
+  special: 'rgba(255,90,170,.30)', minor: '#6a4cff', main: '#25e6f4', hi: '#ff3f8e' };
+
+function mmIslandPath(g, w2s) {
+  g.beginPath();
+  for (let a = 0; a <= 120; a++) {
+    const th = a / 120 * TAU, c = Math.cos(th), s = Math.sin(th);
+    let r = 6; for (; r < 260; r += 3) { const sd = islSd(ISL.cx + c * r * 1.15, ISL.cz + s * r * 0.88); if (sd < 0) break; }
+    const w = islToWorld(ISL.cx + c * r * 1.15, ISL.cz + s * r * 0.88);
+    a ? g.lineTo(w2s(w.x), w2s(w.z)) : g.moveTo(w2s(w.x), w2s(w.z));
+  }
+  g.closePath();
+}
+
+// Routes en coordonnees monde : 3 categories (rose = grands axes et pont, cyan = avenues, violet = rues).
+function mmBuildRoads() {
+  const R = { minor: new Path2D(), main: new Path2D(), hi: new Path2D() };
+  for (let i = 0; i < NX; i++) {
+    const p = (i === 0 || i === NX - 1) ? R.hi : (i === 2 || i === 5) ? R.main : R.minor;
+    p.moveTo(roadX(i), CITY_Z0); p.lineTo(roadX(i), CITY_Z1);
+  }
+  for (let j = 0; j < NZ; j++) {
+    const p = (j === 0 || j === NZ - 1) ? R.hi : (j === 2 || j === 4) ? R.main : R.minor;
+    p.moveTo(CITY_X0, roadZ(j)); p.lineTo(CITY_X1, roadZ(j));
+  }
+  // Pont et rues de l'ile : on relie les centres des tuiles voisines.
+  const bridge = new Set(ISL.bridge), all = new Set([...ISL.cells, ...bridge]);
+  const ctr = (i, j) => islToWorld(i * ISL.T, j * ISL.T);
+  all.forEach(k => {
+    const [i, j] = k.split(',').map(Number);
+    for (const [di, dj] of [[1, 0], [0, 1]]) {
+      const k2 = ISL.key(i + di, j + dj);
+      if (!all.has(k2) || (ISL.rbCells.has(k) && ISL.rbCells.has(k2))) continue;
+      const p = (bridge.has(k) || bridge.has(k2)) ? R.hi : (ISL.rbCells.has(k) || ISL.rbCells.has(k2)) ? R.main : R.minor;
+      const a = ctr(i, j), b = ctr(i + di, j + dj);
+      p.moveTo(a.x, a.z); p.lineTo(b.x, b.z);
+    }
+  });
+  ISL.rb.forEach(([ci, cj]) => { const c = ctr(ci, cj); R.main.moveTo(c.x + ISL.T, c.z); R.main.arc(c.x, c.z, ISL.T, 0, TAU); });
+  mm.roads = R;
+}
+
+function mmDrawRoads(ctx, view) {
+  const R = mm.roads;
+  if (!R) return;
+  const s = view.scale, core = clamp(ROAD_W * s * 0.12, 1.1, 3.2);
+  ctx.save();
+  ctx.translate(view.w / 2, view.h / 2); ctx.rotate(view.angle); ctx.scale(s, s); ctx.translate(-view.x, -view.z);
+  ctx.lineCap = ctx.lineJoin = 'round';
+  for (const [path, color, mul] of [[R.minor, NEON.minor, 0.8], [R.main, NEON.main, 1.2], [R.hi, NEON.hi, 1.6]]) {
+    const w = core * mul / s;
+    ctx.strokeStyle = color;
+    ctx.globalAlpha = 0.13; ctx.lineWidth = w * 6; ctx.stroke(path);
+    ctx.globalAlpha = 0.30; ctx.lineWidth = w * 2.6; ctx.stroke(path);
+    ctx.globalAlpha = 1; ctx.lineWidth = w; ctx.stroke(path);
+  }
+  ctx.restore();
+}
+
 function buildMinimapBase() {
+  mm.size = Math.max(mm.size, 1600);
   const S = mm.size;
   const c = mkCanvas(S, S);
   const g = c.getContext('2d');
   mm.scale = S / (OUTER * 2);
   const w2s = (x) => (x + OUTER) * mm.scale;
-  g.fillStyle = '#3f6f3c'; g.fillRect(0, 0, S, S);
-  // beach + sea
-  g.fillStyle = '#e3d3a4'; g.fillRect(0, w2s(BEACH_Z), S, S - w2s(BEACH_Z));
-  g.fillStyle = '#1d6f8c'; g.fillRect(0, w2s(SHORE_Z), S, S - w2s(SHORE_Z)); islandDrawMinimap(g, w2s); /*MAF-ISLAND-V1*/
-  // city ground
-  g.fillStyle = '#8d8a80';
+  g.fillStyle = NEON.land; g.fillRect(0, 0, S, S);
+  // plage + mer, avec un liseré lumineux sur le rivage
+  g.fillStyle = NEON.beach; g.fillRect(0, w2s(BEACH_Z), S, S - w2s(BEACH_Z));
+  g.fillStyle = NEON.water; g.fillRect(0, w2s(SHORE_Z), S, S - w2s(SHORE_Z));
+  g.lineCap = 'round';
+  g.strokeStyle = 'rgba(123,91,255,.30)'; g.lineWidth = 8;
+  g.beginPath(); g.moveTo(0, w2s(SHORE_Z)); g.lineTo(S, w2s(SHORE_Z)); g.stroke();
+  g.strokeStyle = NEON.shore; g.lineWidth = 1.6; g.stroke();
+  // ile tropicale
+  mmIslandPath(g, w2s);
+  g.fillStyle = NEON.beach; g.fill();
+  g.strokeStyle = 'rgba(123,91,255,.30)'; g.lineWidth = 8; g.stroke();
+  g.strokeStyle = NEON.shore; g.lineWidth = 1.6; g.stroke();
+  // sol de la ville
+  g.fillStyle = NEON.city;
   g.fillRect(w2s(CITY_X0), w2s(CITY_Z0), (CITY_X1 - CITY_X0) * mm.scale, (CITY_Z1 - CITY_Z0) * mm.scale);
-  // roads
-  g.strokeStyle = '#3c4045'; g.lineWidth = ROAD_W * mm.scale;
-  for (let i = 0; i < NX; i++) { g.beginPath(); g.moveTo(w2s(roadX(i)), w2s(CITY_Z0)); g.lineTo(w2s(roadX(i)), w2s(CITY_Z1)); g.stroke(); }
-  for (let j = 0; j < NZ; j++) { g.beginPath(); g.moveTo(w2s(CITY_X0), w2s(roadZ(j))); g.lineTo(w2s(CITY_X1), w2s(roadZ(j))); g.stroke(); }
-  // buildings
-  g.fillStyle = 'rgba(38,46,56,.82)';
+  // batiments : blocs violets translucides avec contour
+  g.fillStyle = NEON.build; g.strokeStyle = NEON.buildEdge; g.lineWidth = 1;
   world.buildings.forEach(b => {
-    g.fillRect(w2s(b.x - b.w / 2), w2s(b.z - b.d / 2), b.w * mm.scale, b.d * mm.scale);
+    const x = w2s(b.x - b.w / 2), z = w2s(b.z - b.d / 2), w = b.w * mm.scale, d = b.d * mm.scale;
+    g.fillRect(x, z, w, d); g.strokeRect(x, z, w, d);
   });
-  g.fillStyle = 'rgba(72,120,64,.85)';
+  g.fillStyle = NEON.park;
   world.parks.forEach(p => g.fillRect(w2s(p.x - 20), w2s(p.z - 20), 40 * mm.scale, 40 * mm.scale));
   // Emprise du restaurant seul, apres rotation.
-  g.fillStyle = '#946747';
-  { const a=foodWorld(-6.2,-4.3), b=foodWorld(12.1,25.7); g.fillRect(w2s(Math.min(a.x,b.x)),w2s(Math.min(a.z,b.z)),Math.abs(a.x-b.x)*mm.scale,Math.abs(a.z-b.z)*mm.scale); }
-  g.fillStyle = '#6e5d56';
+  g.fillStyle = NEON.special; g.strokeStyle = 'rgba(255,120,190,.7)';
+  { const a=foodWorld(-6.2,-4.3), b=foodWorld(12.1,25.7); const x=w2s(Math.min(a.x,b.x)), z=w2s(Math.min(a.z,b.z)), w=Math.abs(a.x-b.x)*mm.scale, d=Math.abs(a.z-b.z)*mm.scale; g.fillRect(x,z,w,d); g.strokeRect(x,z,w,d); }
   for (const [x0, z0, x1, z1] of VILLA.floors) {
     g.fillRect(w2s(VILLA.x + x0 * VILLA.scale), w2s(VILLA.z + z0 * VILLA.scale),
       (x1 - x0) * VILLA.scale * mm.scale, (z1 - z0) * VILLA.scale * mm.scale);
@@ -6069,6 +6137,7 @@ function buildMinimapBase() {
     w2s(VILLA.z + LOFT.floorMinZ * VILLA.scale),
     (LOFT.floorMaxX - LOFT.floorMinX) * VILLA.scale * mm.scale,
     (LOFT.floorMaxZ - LOFT.floorMinZ) * VILLA.scale * mm.scale);
+  mmBuildRoads();
   mm.base = c;
   if (mm.destination) clearWorldMapRoute();
 }
@@ -6203,11 +6272,11 @@ function drawWorldMapRoute(ctx, toS) {
     const point = mm.route[i];
     ctx.lineTo(...toS(point.x, point.z));
   }
-  ctx.strokeStyle = '#162935'; ctx.lineWidth = 4; ctx.stroke();
-  ctx.strokeStyle = '#6af0d0'; ctx.lineWidth = 2; ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,214,90,.28)'; ctx.lineWidth = 9; ctx.stroke();
+  ctx.strokeStyle = '#ffd65a'; ctx.lineWidth = 2.6; ctx.stroke();
   const p = toS(mm.destination.x, mm.destination.z);
-  ctx.beginPath(); ctx.arc(p[0], p[1], 4.5, 0, TAU);
-  ctx.fillStyle = '#162935'; ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.arc(p[0], p[1], 5.5, 0, TAU);
+  ctx.fillStyle = '#0e0626'; ctx.fill(); ctx.strokeStyle = '#ffd65a'; ctx.lineWidth = 2.2; ctx.stroke();   /*MAF-NEON-MAP-V1*/
   ctx.restore();
 }
 
@@ -6241,12 +6310,13 @@ function paintWorldMap(cv, view, round) {
   ctx.clearRect(0, 0, W, H);
   ctx.save();
   if (round) { ctx.beginPath(); ctx.arc(W / 2, H / 2, Math.min(W, H) / 2, 0, TAU); ctx.clip(); }
-  ctx.fillStyle = '#12283a'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = NEON.water; ctx.fillRect(0, 0, W, H);   /*MAF-NEON-MAP-V1*/
   ctx.save();
   ctx.translate(W / 2, H / 2);
   ctx.rotate(view.angle);
   ctx.drawImage(mm.base, (-OUTER - view.x) * scale, (-OUTER - view.z) * scale, OUTER * 2 * scale, OUTER * 2 * scale);
   ctx.restore();
+  mmDrawRoads(ctx, view);   /*MAF-NEON-MAP-V1*/
   const toS = (x, z) => mapToScreen(view, x, z);
   mafLandMarket?.drawLandMap(ctx, toS);
   drawWorldMapRoute(ctx, toS);
@@ -6299,9 +6369,9 @@ function paintWorldMap(cv, view, round) {
   // player arrow
   const yaw = player.mode === 'drive' && player.veh ? player.veh.yaw : player.yaw;
   ctx.translate(...toS(playerX(), playerZ())); ctx.rotate(-yaw + Math.PI + view.angle);
-  ctx.fillStyle = '#ff5f56';
+  ctx.fillStyle = '#ffffff'; ctx.shadowColor = '#25e6f4'; ctx.shadowBlur = 8;   /*MAF-NEON-MAP-V1*/
   ctx.beginPath(); ctx.moveTo(0, -7); ctx.lineTo(5, 6); ctx.lineTo(0, 3); ctx.lineTo(-5, 6); ctx.closePath(); ctx.fill();
-  ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.lineWidth = 1.2; ctx.stroke();
+  ctx.shadowBlur = 0; ctx.strokeStyle = '#25e6f4'; ctx.lineWidth = 1.4; ctx.stroke();
   ctx.restore();
 }
 
@@ -6354,7 +6424,7 @@ function worldMapGlass() {
   if (!LG) return;
   const base = { surface: 'convex_squircle', scaleRatio: 1, glassThickness: 30,
     refractiveIndex: 1.55, blur: 0, bezelWidth: 12, specularOpacity: .30,
-    specularSaturation: 3, tintColor: '#182f45', tintOpacity: .23,
+    specularSaturation: 3, tintColor: '#2a1260', tintOpacity: .23,
     innerShadowColor: 'rgba(255,255,255,.23)', innerShadowBlur: 12,
     innerShadowSpread: -5, outerShadowBlur: 14, fallbackBlur: 10,
     maxOffsetRatio: 2, interactive: false };
@@ -11000,12 +11070,10 @@ function mpWorldNotices(list) {
       '<text x="30" y="46" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="46" font-weight="800" fill="url(#mpb-gold)" stroke="#a66300" stroke-width=".8">$</text>',
       '<linearGradient id="mpb-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#34343a"/><stop offset="1" stop-color="#16161a"/></linearGradient><linearGradient id="mpb-gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffdb4d"/><stop offset="1" stop-color="#e9a000"/></linearGradient>'),
     carte: svg(
-      '<rect width="60" height="60" fill="#f3f1ea"/>' +
-      '<path d="M0 38L26 60H0z" fill="#9fd8e6"/><path d="M34 0h26v22L44 12z" fill="#bfe5c3"/><path d="M0 8l14 14-14 8z" fill="#bfe5c3"/>' +
-      '<path d="M-4 52L64 6" stroke="#fff" stroke-width="7" fill="none"/><path d="M-2 24L40 66" stroke="#fff" stroke-width="5" fill="none"/><path d="M22 -4L36 64" stroke="#ffe08a" stroke-width="4" fill="none"/>' +
-      '<path d="M30 7c-9 0-15 6.5-15 14.5C15 32 30 50 30 50s15-18 15-28.5C45 13.5 39 7 30 7z" fill="url(#mpk-pin)"/>' +
-      '<path d="M30 14l7.5 17-7.5-3.8L22.5 31z" fill="#fff"/>',
-      '<linearGradient id="mpk-pin" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f0453d"/><stop offset="1" stop-color="#cf1f27"/></linearGradient>'),
+      '<rect width="60" height="60" fill="#12062e"/>' +
+      '<path d="M-4 47L64 17" stroke="#ff3f8e" stroke-width="3.2" fill="none"/><path d="M12 64L32 -4" stroke="#25e6f4" stroke-width="2.8" fill="none"/>' +
+      '<path d="M-2 22L64 54" stroke="#6a4cff" stroke-width="2.2" fill="none"/><path d="M48 -2L42 64" stroke="#6a4cff" stroke-width="2.2" fill="none"/>' +
+      '<path d="M30 9c-8.6 0-14 6-14 13.4C16 32 30 49 30 49s14-17 14-26.6C44 15 38.6 9 30 9z" fill="#fff"/><circle cx="30" cy="22.4" r="5.2" fill="#ff3f8e"/>'),
     maison: svg(
       '<rect width="60" height="60" fill="url(#mph-bg)"/>' +
       '<rect x="40" y="13" width="5.5" height="11" fill="#fff"/>' +
@@ -11079,6 +11147,7 @@ function mpWorldNotices(list) {
   }
   function openApp(app) {
     if (app === 'taxi') setTimeout(taxiPhoneShow, 0);
+    if (app === 'carte') setTimeout(cartePhoneShow, 0);   /*MAF-NEON-MAP-V1*/
     page.setAttribute('data-app', String(app || ''));
     page.classList.add('on'); page.setAttribute('aria-hidden', 'false');
     if (app === 'vehicules') { vSearch.value = ''; vehRender(); mpFetchCars(); }
@@ -11368,6 +11437,179 @@ function taxiPhoneClose() {
   if (!r) return;
   const h = r.querySelector('.mp-page .mp-homebtn'); if (h) h.click();   // ferme l'app
   const b = r.querySelector('.mp-bar'); if (b) b.click();                  // range le telephone
+}
+
+/* MAF-NEON-MAP-V1 : app Carte du telephone (meme carte neon que la mini-carte : deplacement, zoom, trace d'itineraire). */
+var carPh = { built: false, x: 0, z: 0, zoom: 2.5, follow: true, ptr: new Map(), raf: 0, sig: '' };
+const CAR_ICON = {
+  plus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>',
+  minus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>',
+  me: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>',
+  clear: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>'
+};
+
+function carView() {
+  const cv = carPh.cv, w = cv.clientWidth, h = cv.clientHeight;
+  if (!w || !h) return null;
+  const scale = Math.min(w / (2 * OUTER), h / (OUTER + WORLD_MAP_SOUTH)) * 0.94 * carPh.zoom;
+  return mapView(w, h, carPh.x, carPh.z, scale, 0);
+}
+
+function carZoom(f) { carPh.zoom = clamp(carPh.zoom * f, 1, WORLD_MAP_MAX_ZOOM); }
+
+function carRouteLength() {
+  if (!mm.destination || mm.route.length < 2) return 0;
+  let L = Math.hypot(mm.route[0].x - playerX(), mm.route[0].z - playerZ());
+  for (let i = 1; i < mm.route.length; i++) L += Math.hypot(mm.route[i].x - mm.route[i - 1].x, mm.route[i].z - mm.route[i - 1].z);
+  return Math.round(L);
+}
+
+function carTap(pt) {
+  const view = carView();
+  if (!view) return;
+  let place = null, best = Infinity;
+  for (const c of WORLD_MAP_PLACES) {
+    const [x, y, vis] = mapEdgePoint(mapToScreen(view, c.x, c.z), view.w, view.h, 17, false);
+    if (!vis || Math.abs(pt.x - x) > 18 || pt.y < y - 20 || pt.y > y + 10) continue;
+    const d = Math.hypot(pt.x - x, pt.y - (y - 8));
+    if (d < best) { best = d; place = c; }
+  }
+  selectWorldMapDestination(place || screenToMap(view, pt.x, pt.y));
+  carPhoneUpdate(true);
+}
+
+function carPhoneBuild() {
+  if (carPh.built) return;
+  const page = document.querySelector('#mafPhone .mp-page');
+  if (!page) return;
+  const st = document.createElement('style');
+  st.textContent = '#mafPhone .mc{display:none;position:absolute;inset:0;z-index:1;background:#0e0626;color:#fff;text-align:left;overflow:hidden}' +
+    '#mafPhone .mp-page[data-app=carte] .mc{display:block}#mafPhone .mp-page[data-app=carte] .mp-exit{display:none}' +
+    '#mafPhone .mp-page[data-app=carte] .mp-homebtn i{background:#fff}' +
+    '#mafPhone .mc canvas{position:absolute;inset:0;display:block;width:100%;height:100%;touch-action:none}' +
+    '#mafPhone .mc-top{position:absolute;left:0;right:0;top:0;height:78px;padding:2px 22px 0;display:flex;align-items:flex-start;justify-content:space-between;pointer-events:none;background:linear-gradient(#0e0626 18%,rgba(14,6,38,0))}' +
+    '#mafPhone .mc-time{font-size:15px;font-weight:700;line-height:38px}' +
+    '#mafPhone .mc-title{position:absolute;left:0;right:0;top:40px;text-align:center;font:800 15px/20px system-ui,sans-serif;letter-spacing:.3px;color:#25e6f4;text-shadow:0 0 10px rgba(37,230,244,.6)}' +
+    '#mafPhone .mc-z{position:absolute;right:10px;top:76px;display:flex;flex-direction:column;gap:6px}' +
+    '#mafPhone .mc-z button,#mafPhone .mc-clear{display:grid;place-items:center;width:32px;height:32px;padding:0;border:1px solid rgba(150,120,255,.5);border-radius:10px;background:rgba(24,10,60,.86);color:#fff;cursor:pointer}' +
+    '#mafPhone .mc-z svg,#mafPhone .mc-clear svg{width:16px;height:16px}' +
+    '#mafPhone .mc-panel{position:absolute;left:10px;right:10px;bottom:30px;padding:8px 10px;border:1px solid rgba(150,120,255,.45);border-radius:16px;background:rgba(18,6,46,.9);font:600 12px/16px system-ui,sans-serif}' +
+    '#mafPhone .mc-hint{color:#b9a8ff;text-align:center;padding:2px 0 6px}' +
+    '#mafPhone .mc-dest{display:flex;align-items:center;gap:8px;padding:0 0 7px}' +
+    '#mafPhone .mc-dest div{flex:1;min-width:0}#mafPhone .mc-dest b{display:block;font-size:14px;color:#ff3f8e;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
+    '#mafPhone .mc-dest span{color:#b9a8ff}' +
+    '#mafPhone .mc-chips{display:flex;gap:6px;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none}' +
+    '#mafPhone .mc-chips::-webkit-scrollbar{display:none}' +
+    '#mafPhone .mc-chips button{flex:none;padding:5px 10px;border:1px solid rgba(37,230,244,.55);border-radius:999px;background:rgba(37,230,244,.1);color:#25e6f4;font:700 11px/14px system-ui,sans-serif;cursor:pointer}';
+  document.head.appendChild(st);
+  const mc = document.createElement('div');
+  mc.className = 'mc';
+  mc.innerHTML = '<canvas aria-label="Carte de World"></canvas>' +
+    '<div class="mc-top"><span class="mc-time"></span></div><div class="mc-title">CARTE</div>' +
+    '<div class="mc-z"><button type="button" data-z="in" aria-label="Zoomer">' + CAR_ICON.plus + '</button><button type="button" data-z="out" aria-label="Dézoomer">' + CAR_ICON.minus + '</button><button type="button" data-z="me" aria-label="Ma position">' + CAR_ICON.me + '</button></div>' +
+    '<div class="mc-panel"><div class="mc-info"></div><div class="mc-chips"></div></div>';
+  page.appendChild(mc);
+  carPh.mc = mc; carPh.cv = mc.querySelector('canvas'); carPh.info = mc.querySelector('.mc-info'); carPh.chips = mc.querySelector('.mc-chips'); carPh.chipSig = '';
+  const cv = carPh.cv;
+  // la coque du telephone est mise a l'echelle (transform) : on ramene les coordonnees du doigt a celles de la carte
+  const loc = e => { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * cv.clientWidth / r.width, y: (e.clientY - r.top) * cv.clientHeight / r.height }; };
+  let tap = null, moved = 0, pinch = 0;
+  cv.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    const p = loc(e);
+    carPh.ptr.set(e.pointerId, p);
+    if (carPh.ptr.size === 1) { tap = p; moved = 0; } else moved = 99;
+    pinch = 0;
+    try { cv.setPointerCapture(e.pointerId); } catch (x) { /* pas grave */ }
+  });
+  cv.addEventListener('pointermove', e => {
+    if (!carPh.ptr.has(e.pointerId)) return;
+    const old = carPh.ptr.get(e.pointerId), p = loc(e);
+    carPh.ptr.set(e.pointerId, p);
+    const v = carView();
+    if (!v) return;
+    if (carPh.ptr.size >= 2) {
+      const [a, b] = [...carPh.ptr.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (pinch) carZoom(d / pinch);
+      pinch = d; moved = 99;
+      return;
+    }
+    moved += Math.hypot(p.x - old.x, p.y - old.y);
+    if (moved >= 6) carPh.follow = false;
+    if (!carPh.follow) {
+      carPh.x = clamp(carPh.x - (p.x - old.x) / v.scale, -OUTER, OUTER);
+      carPh.z = clamp(carPh.z - (p.y - old.y) / v.scale, -OUTER, WORLD_MAP_SOUTH);
+    }
+  });
+  const up = e => {
+    if (!carPh.ptr.has(e.pointerId)) return;
+    carPh.ptr.delete(e.pointerId);
+    if (e.type === 'pointerup' && tap && moved < 6 && !carPh.ptr.size) carTap(loc(e));
+    if (!carPh.ptr.size) tap = null;
+    pinch = 0;
+  };
+  cv.addEventListener('pointerup', up);
+  cv.addEventListener('pointercancel', up);
+  cv.addEventListener('wheel', e => { e.preventDefault(); carZoom(e.deltaY < 0 ? 1.25 : 0.8); }, { passive: false });
+  mc.addEventListener('click', e => {
+    const z = e.target.closest('[data-z]');
+    if (z) {
+      if (z.dataset.z === 'in') carZoom(1.4);
+      else if (z.dataset.z === 'out') carZoom(1 / 1.4);
+      else { carPh.follow = true; carPh.x = playerX(); carPh.z = playerZ(); }
+      return;
+    }
+    if (e.target.closest('.mc-clear')) { clearWorldMapRoute('Touche ta destination sur la carte.'); drawMinimap(); carPhoneUpdate(true); return; }
+    const chip = e.target.closest('[data-pl]');
+    if (chip) {
+      const pl = WORLD_MAP_PLACES[+chip.dataset.pl];
+      if (pl) { selectWorldMapDestination(pl); carPh.follow = false; carPh.x = pl.x; carPh.z = pl.z; carPhoneUpdate(true); }
+    }
+  });
+  carPh.built = true;
+}
+
+function carPhoneUpdate(force) {
+  if (!carPh.built) return;
+  const dest = mm.destination, len = dest ? carRouteLength() : 0;
+  const msg = ui.worldMapHint ? ui.worldMapHint.textContent : '';
+  const sig = [dest ? dest.x + ',' + dest.z : '', len, /^Choisis/.test(msg) ? msg : ''].join('|');
+  const chipSig = WORLD_MAP_PLACES.map(p => p.label).join('|');
+  if (!force && sig === carPh.sig && chipSig === carPh.chipSig) return;
+  carPh.sig = sig;
+  const esc = s => String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+  let html = '';
+  if (dest) {
+    const label = WORLD_MAP_PLACES.find(p => p.x === dest.x && p.z === dest.z);
+    html = '<div class="mc-dest"><div><b>' + esc(label ? label.label : 'Destination') + '</b><span>' + len + ' m par la route</span></div>' +
+      '<button type="button" class="mc-clear" aria-label="Effacer le trajet">' + CAR_ICON.clear + '</button></div>';
+  } else {
+    html = '<div class="mc-hint">' + esc(/^Choisis/.test(msg) ? msg : 'Touche la carte pour tracer un itinéraire.') + '</div>';
+  }
+  carPh.info.innerHTML = html;
+  if (chipSig !== carPh.chipSig) {
+    carPh.chipSig = chipSig;
+    carPh.chips.innerHTML = WORLD_MAP_PLACES.map((p, i) => '<button type="button" data-pl="' + i + '">' + esc(p.label) + '</button>').join('');
+  }
+}
+
+function carPhoneLoop() {
+  const page = document.querySelector('#mafPhone .mp-page');
+  if (!page || !page.classList.contains('on') || page.getAttribute('data-app') !== 'carte') { carPh.raf = 0; return; }
+  if (carPh.follow) { carPh.x = playerX(); carPh.z = playerZ(); }
+  const v = carView();
+  if (v) paintWorldMap(carPh.cv, v, false);
+  carPh.mc.querySelector('.mc-time').textContent = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  carPhoneUpdate(false);
+  carPh.raf = requestAnimationFrame(carPhoneLoop);
+}
+
+function cartePhoneShow() {
+  carPhoneBuild();
+  if (!carPh.built) return;
+  carPh.follow = true; carPh.x = playerX(); carPh.z = playerZ(); carPh.zoom = 2.5;
+  carPhoneUpdate(true);
+  if (!carPh.raf) carPh.raf = requestAnimationFrame(carPhoneLoop);
 }
 
 /* --- Ville tropicale : itineraire par le pont puis les rues de l'ile (cases de grille ISL) --- */
