@@ -2119,6 +2119,149 @@ async function islandFarmInit(G) {
 /* MAF-ISLAND-V1 END */
 
 /* --------------------------------------------------- 2 world generation */
+/* MAF-NIGHTCLUB-V1 : boite de nuit (nightclub.glb). Elle REMPLACE un batiment du centre-ville : bloc sud de la place des defis,
+   facade tournee vers la rue. La coque (murs, toit, enseigne) et ses collisions existent des le debut ;
+   l'interieur (GLB, fusionne par materiau) se charge quand on s'approche. Entree : une porte ouverte de 1,7 m. */
+var CLUB = { model: null, mats: null, lights: null, key: '', loading: false, retryAt: 0 };
+const CLUB_X = 6.35, CLUB_Z = 5.4, CLUB_H = 4.6, CLUB_DOOR_X = -4.2, CLUB_DOOR_W = 1.7;
+
+// repere local du club (x = largeur, z = profondeur, porte du cote +z) -> monde
+function clubToWorld(lx, lz) {
+  const c = world.club, s = Math.sin(c.rot), co = Math.cos(c.rot);
+  return { x: c.x + lx * co + lz * s, z: c.z - lx * s + lz * co };
+}
+function clubCollider(lx0, lz0, lx1, lz1) {   // rotation multiple de 90 degres : la boite reste alignee sur les axes
+  const a = clubToWorld(lx0, lz0), b = clubToWorld(lx1, lz1);
+  addCollider(Math.min(a.x, b.x), Math.min(a.z, b.z), Math.max(a.x, b.x), Math.max(a.z, b.z), CLUB_H, 1);
+}
+
+function clubSign() {
+  const cv = document.createElement('canvas');
+  cv.width = 1024; cv.height = 160;
+  const g = cv.getContext('2d');
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = '800 104px system-ui, sans-serif';
+  g.shadowColor = '#ff2bd6'; g.shadowBlur = 30; g.fillStyle = '#ffd6f7';
+  g.fillText('NIGHT CLUB', 512, 82); g.fillText('NIGHT CLUB', 512, 82);
+  const tex = new THREE.CanvasTexture(cv);
+  if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function clubBuildShell(G) {
+  const c = world.club, grp = new THREE.Group();
+  grp.name = 'nightclub-shell';
+  grp.position.set(c.x, CURB_H, c.z);
+  grp.rotation.y = c.rot;
+  const wall = new THREE.MeshStandardMaterial({ color: 0x15171f, roughness: 0.86, metalness: 0.1 });
+  const trim = new THREE.MeshStandardMaterial({ color: 0x0b0c11, roughness: 0.7, metalness: 0.2 });
+  const mag = new THREE.MeshBasicMaterial({ color: 0xff2bd6 }), cyn = new THREE.MeshBasicMaterial({ color: 0x19e6ff });
+  const box = (x0, y0, z0, x1, y1, z1, m, shadow) => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0), m);
+    mesh.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+    mesh.castShadow = !!shadow;
+    grp.add(mesh);
+    return mesh;
+  };
+  const X = CLUB_X, Z = CLUB_Z, H = CLUB_H, dl = CLUB_DOOR_X - CLUB_DOOR_W / 2, dr = CLUB_DOOR_X + CLUB_DOOR_W / 2;
+  box(-X, 0, -Z, X, H, -Z + 0.3, wall, true);                 // fond
+  box(-X, 0, -Z, -X + 0.3, H, Z, wall, true);                 // cote gauche
+  box(X - 0.3, 0, -Z, X, H, Z, wall, true);                   // cote droit
+  box(-X, 0, Z - 0.3, dl, H, Z, wall, true);                  // facade, a gauche de la porte
+  box(dr, 0, Z - 0.3, X, H, Z, wall, true);                   // facade, a droite de la porte
+  box(dl, 2.7, Z - 0.3, dr, H, Z, wall, true);                // linteau
+  box(-X - 0.15, H, -Z - 0.15, X + 0.15, H + 0.3, Z + 0.15, trim, true);   // toit
+  box(dl - 0.08, 0, Z, dl, 2.75, Z + 0.06, mag);              // neon : cadre de porte
+  box(dr, 0, Z, dr + 0.08, 2.75, Z + 0.06, mag);
+  box(dl - 0.08, 2.67, Z, dr + 0.08, 2.75, Z + 0.06, mag);
+  box(-X, 0, Z, -X + 0.12, H, Z + 0.06, cyn);                 // neon : angles de la facade
+  box(X - 0.12, 0, Z, X, H, Z + 0.06, cyn);
+  box(dl - 0.6, 2.85, Z, dr + 0.6, 2.97, Z + 1.3, trim);      // auvent
+  box(dl - 0.6, 2.97, Z + 1.24, dr + 0.6, 3.03, Z + 1.3, mag);
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(8.4, 1.3),
+    new THREE.MeshBasicMaterial({ map: clubSign(), transparent: true, toneMapped: false }));
+  sign.position.set(1.6, 3.85, Z + 0.03);
+  grp.add(sign);
+  G.add(grp);
+  // collisions : 3 murs pleins + facade percee par la porte
+  clubCollider(-X, -Z, X, -Z + 0.3);
+  clubCollider(-X, -Z, -X + 0.3, Z);
+  clubCollider(X - 0.3, -Z, X, Z);
+  clubCollider(-X, Z - 0.3, dl, Z);
+  clubCollider(dr, Z - 0.3, X, Z);
+}
+
+// Appelee pour chaque batiment genere : le premier grand lot du bloc sud de la place centrale est remplace.
+function clubPick(bi, bj, mx, mz, w, d, x0, x1, z0, z1, G) {
+  if (world.club || bi < 3 || bi > 4 || bj < 4 || w < 14 || d < 14) return false;
+  const dN = mz - z0, dS = z1 - mz, dW = mx - x0, dE = x1 - mx, m = Math.min(dN, dS, dW, dE);
+  const rot = m === dN ? Math.PI : m === dS ? 0 : m === dW ? -Math.PI / 2 : Math.PI / 2;   // la porte regarde la rue la plus proche
+  world.club = { x: mx, z: mz, rot: rot };
+  clubBuildShell(G);
+  const out = clubToWorld(CLUB_DOOR_X, CLUB_Z + 3.5);
+  const old = WORLD_MAP_PLACES.findIndex(p => p.club);
+  if (old >= 0) WORLD_MAP_PLACES.splice(old, 1);
+  WORLD_MAP_PLACES.push({ label: 'Night Club', icon: '🎶', x: out.x, z: out.z, club: true });
+  return true;
+}
+
+async function clubLoad() {
+  const c = world.club;
+  if (!c || CLUB.model || CLUB.loading) return;
+  CLUB.loading = true;
+  try {
+    const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+    const { scene: model } = await new GLTFLoader().loadAsync(new URL('./nightclub.glb', document.baseURI).href);
+    model.position.set(c.x, CURB_H + 0.02, c.z);
+    model.rotation.y = c.rot;
+    const gone = [];
+    model.traverse(o => { if (/entrance-door-module/.test(o.name)) gone.push(o); });   // la porte du modele est fermee : on la retire
+    gone.forEach(o => o.removeFromParent());
+    const mats = {};
+    model.traverse(o => {
+      if (!o.isMesh) return;
+      o.castShadow = false; o.receiveShadow = false;
+      if (o.material && /^(magenta|cyan|amber|screen)$/.test(o.material.name)) mats[o.material.name] = o.material;
+    });
+    for (const n in mats) { mats[n].emissive.copy(mats[n].color); mats[n].emissiveIntensity = 0.5; }
+    await optimizeFastfood(model, {});
+    scene.add(model);
+    CLUB.model = model; CLUB.mats = mats; CLUB.key = c.x + ',' + c.z + ',' + c.rot;
+  } catch (e) {
+    CLUB.retryAt = nowMs() + 15000;
+    console.warn('Night club : interieur indisponible.', e);
+  } finally { CLUB.loading = false; }
+}
+
+// chargement a l'approche + neons qui pulsent au rythme de la salle
+function clubTick(night, px, pz) {
+  const c = world.club;
+  if (!c) return;
+  if (CLUB.model && CLUB.key !== c.x + ',' + c.z + ',' + c.rot) { scene.remove(CLUB.model); CLUB.model = null; CLUB.mats = null; }   // ville regeneree
+  const d = Math.hypot(px - c.x, pz - c.z);
+  if (!CLUB.model && !CLUB.loading && d < 220 && nowMs() >= CLUB.retryAt) clubLoad();
+  if (!CLUB.mats || d > 130) return;
+  const t = nowMs() / 1000, k = 0.7 + 0.5 * night, M = CLUB.mats;
+  if (M.magenta) M.magenta.emissiveIntensity = (0.45 + 0.4 * Math.sin(t * 5)) * k + 0.15;
+  if (M.cyan) M.cyan.emissiveIntensity = (0.45 + 0.4 * Math.sin(t * 5 + 2.1)) * k + 0.15;
+  if (M.amber) M.amber.emissiveIntensity = (0.4 + 0.3 * Math.sin(t * 2.5 + 4.2)) * k + 0.1;
+  if (M.screen) M.screen.emissiveIntensity = 0.9 + 0.2 * Math.sin(t * 3);
+}
+
+// lumieres colorees de la salle, via le groupe de lumieres fixe du jeu (pas de recompilation de shaders)
+function clubLightsOffer(night, x, z) {
+  const c = world.club;
+  if (!c || !CLUB.model) return;
+  const d = Math.hypot(x - c.x, z - c.z);
+  if (d > 95) return;
+  if (!CLUB.lights) CLUB.lights = [[-2.2, 3.4, -0.6, 0xff2bd6, 0], [2.4, 3.4, 0.8, 0x19e6ff, 2.1], [-4.6, 2.3, 0.2, 0xffb23a, 4.2]]
+    .map(([lx, ly, lz, hex, ph]) => ({ lx, ly, lz, ph, color: new THREE.Color(hex) }));
+  const k = (0.55 + 0.45 * night) * (1 - smoothstep(60, 95, d)), t = nowMs() / 1000;
+  for (const L of CLUB.lights) {
+    const p = clubToWorld(L.lx, L.lz);
+    lpOffer(3.4 * k * (0.65 + 0.35 * Math.sin(t * 4 + L.ph)), p.x, CURB_H + L.ly, p.z, L.color, 14, 1.4, x, z);
+  }
+}
+
 const world = {
   seed: 1,
   buildings: [],   // {x,z,w,d,h,style}
@@ -2841,7 +2984,7 @@ function updateStreetLighting(night, x, z) {
     }
   }
   const S = _lp.S;
-  for (let k = 0; k < pool.length; k++) {
+  clubLightsOffer(night, x, z); for (let k = 0; k < pool.length; k++) {
     const light = pool[k];
     if (k < _lp.n) {
       const e = S[k];
@@ -3024,7 +3167,7 @@ function generateWorld(seed) {
   seed = MAF_CITY_SEED;
   world.seed = seed >>> 0;
   const R = mulberry32(world.seed);
-  world.buildings.length = 0; world.doors.length = 0; world.parks.length = 0;
+  world.club = null; world.buildings.length = 0; world.doors.length = 0; world.parks.length = 0;
   col.n = 0; col.x0.length = 0; col.z0.length = 0; col.x1.length = 0; col.z1.length = 0; col.y1.length = 0; col.kind.length = 0;
 
   const G = new THREE.Group(); G.name = 'city';
@@ -3214,7 +3357,7 @@ function generateWorld(seed) {
         l1Removed.push({ x: mx, z: mz, w: w, d: d, bi,bj,lx0,lx1,lz0,lz1 });
         continue; // Aucun mesh, toit, climatiseur, collider ou entree minimap.
       }
-      world.buildings.push({ id: 'B' + originalNumber, x: mx, z: mz, w: w, d: d, h: h, st: st });
+      if (clubPick(bi, bj, mx, mz, w, d, x0, x1, z0, z1, G)) continue; world.buildings.push({ id: 'B' + originalNumber, x: mx, z: mz, w: w, d: d, h: h, st: st });
       bStyle[st].push({ x: mx, z: mz, w: w, d: d, h: h });
       bMat[pd].push({ x: mx, z: mz, w: w + 0.7, d: d + 0.7 });
       roofs.push({ x: mx, z: mz, w: w + 0.9, d: d + 0.9, y: h });
@@ -7558,7 +7701,7 @@ function updateEnvironment(dt) {
   const n = env.night;
   updateVillaLighting(n, px, pz);
   updateFastfoodLights(n, px, pz);
-  updateStreetLighting(n, px, pz);
+  updateStreetLighting(n, px, pz); clubTick(n, px, pz);
   for (const m of MATS.facades) m.emissiveIntensity = n * 0.95;
   for (const m of MATS.podiums) m.emissiveIntensity = n * 0.9;
   MATS.lamp.emissiveIntensity = n;
