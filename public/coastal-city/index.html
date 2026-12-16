@@ -4079,7 +4079,7 @@ function animateCharacter(dt) {
 
 let _v3a, _v3b;
 function updateCamera(dt, input) {
-  if (player.seating) { updateSeatedCamera(input); return; }
+  if (mafTaxi && mafTaxi.active) { taxiTick(dt); return; } if (player.seating) { updateSeatedCamera(input); return; }
   // look input
   if (Math.abs(input.lookX) > 0.001 || Math.abs(input.lookY) > 0.001) cam.userLook = 1.2;
   cam.userLook = Math.max(0, cam.userLook - dt);
@@ -8389,7 +8389,7 @@ function frame() {
       player.x = player.veh.x; player.z = player.veh.z; player.y = player.veh.y;
       player.yaw = player.veh.yaw;
       player.speed = Math.abs(player.veh.speed);
-    } else if (!player.seating) {
+    } else if (!player.seating && !(mafTaxi && mafTaxi.active)) {
       try { stepPlayer(FIXED, inp); } catch (e) { dbgFail('joueur', e); }
     }
   }
@@ -8412,7 +8412,7 @@ function frame() {
   try { bbTick(now); } catch (e) { dbgFail('panneaux', e); }
   if (fastfood.model) fastfood.model.visible = foodDist < 260;
   if (MP.ready && Date.now() >= energy.nextRefresh) void refreshEnergy();
-  if (player.mode === 'walk') animateCharacter(simDt);
+  if (player.mode === 'walk' && !(mafTaxi && mafTaxi.active)) animateCharacter(simDt);
   try { applyTrafficMeshes(); applyPedMeshes(); } catch (e) { dbgFail('trafic', e); }
   try { policeTick(); } catch (e) { dbgFail('police', e); }
   for (const v of vehicles) {
@@ -10769,7 +10769,12 @@ function mpWorldNotices(list) {
       '<rect width="60" height="60" fill="url(#mpm-bg)"/>' +
       '<ellipse cx="30" cy="28" rx="22" ry="17" fill="#fff"/><path d="M12 48c6-2 9-5 10-9l9 4z" fill="#fff"/>',
       '<linearGradient id="mpm-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#67e886"/><stop offset="1" stop-color="#22b84a"/></linearGradient>'),
-    vehicules: svg(
+    taxi: svg(
+      '<rect width="60" height="60" fill="url(#mpt-bg)"/>' +
+      '<rect x="9" y="27" width="42" height="16" rx="6" fill="#111"/><path d="M19 28l4-9h14l4 9z" fill="#222"/><path d="M21.5 27.5l3.2-7h10.6l3.2 7z" fill="#ffe9a0"/>' +
+      '<rect x="24" y="12" width="12" height="5" rx="1.5" fill="#111"/><rect x="26" y="13.2" width="8" height="2.6" rx=".8" fill="#ffd23a"/>' +
+      '<circle cx="19" cy="43" r="4.5" fill="#111" stroke="#fff" stroke-width="1.6"/><circle cx="41" cy="43" r="4.5" fill="#111" stroke="#fff" stroke-width="1.6"/>',
+      '<linearGradient id="mpt-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd84d"/><stop offset="1" stop-color="#f4a300"/></linearGradient>'), vehicules: svg(
       '<rect width="60" height="60" fill="url(#mpv-bg)"/>' +
       '<rect x="9" y="26" width="42" height="17" rx="6" fill="#e53935"/>' +
       '<path d="M19 27l4-9h14l4 9z" fill="#c62828"/><path d="M21.5 26.5l3.2-7h10.6l3.2 7z" fill="#cfeaf8"/>' +
@@ -10807,7 +10812,7 @@ function mpWorldNotices(list) {
       '<rect x="27.8" y="23" width="4.4" height="13.5" rx="2.2" fill="#e0252d"/><circle cx="30" cy="42" r="2.7" fill="#e0252d"/>',
       '<linearGradient id="mpr-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff4d52"/><stop offset="1" stop-color="#c0131b"/></linearGradient>')
   };
-  const APPS = [['contacts', 'Contacts', 0], ['messages', 'Messages', 5], ['vehicules', 'Véhicules', 0], ['banque', 'Banque', 0], ['carte', 'Carte', 0], ['maison', 'Maison', 0], ['parametres', 'Paramètres', 0], ['signaler', 'Signaler', 0]];
+  const APPS = [['contacts', 'Contacts', 0], ['messages', 'Messages', 5], ['vehicules', 'Véhicules', 0], ['taxi', 'Taxi', 0], ['banque', 'Banque', 0], ['carte', 'Carte', 0], ['maison', 'Maison', 0], ['parametres', 'Paramètres', 0], ['signaler', 'Signaler', 0]];
   const SIGNAL = '<svg width="17" height="11" viewBox="0 0 17 11" aria-hidden="true"><g fill="#fff"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4.5" y="5" width="3" height="6" rx="1"/><rect x="9" y="2.5" width="3" height="8.5" rx="1"/><rect x="13.5" y="0" width="3" height="11" rx="1"/></g></svg>';
   const SUN = '<svg class="mp-sun" viewBox="0 0 30 30" aria-hidden="true"><defs><radialGradient id="mpw-sun" cx=".4" cy=".35" r=".7"><stop offset="0" stop-color="#ffd45a"/><stop offset="1" stop-color="#ff9d1c"/></radialGradient></defs><g stroke="#ffb02e" stroke-width="2.4" stroke-linecap="round"><path d="M15 2v3.2M15 24.8V28M2 15h3.2M24.8 15H28M5.8 5.8l2.3 2.3M21.9 21.9l2.3 2.3M24.2 5.8l-2.3 2.3M8.1 21.9l-2.3 2.3"/></g><circle cx="15" cy="15" r="7.2" fill="url(#mpw-sun)"/></svg>';
   const X = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13" stroke="#2b2b30" stroke-width="2.2" stroke-linecap="round" fill="none"/></svg>';
@@ -10861,6 +10866,7 @@ function mpWorldNotices(list) {
     try { vSearch.blur(); } catch (e) { /* pas grave */ }
   }
   function openApp(app) {
+    if (app === 'taxi') { closeApp(); setOpen(false); taxiOpen(); return; }
     page.setAttribute('data-app', String(app || ''));
     page.classList.add('on'); page.setAttribute('aria-hidden', 'false');
     if (app === 'vehicules') { vSearch.value = ''; vehRender(); mpFetchCars(); }
@@ -10963,6 +10969,252 @@ function mpWorldNotices(list) {
     if (e.data.mafWorldInit.myPseudo) setName(e.data.mafWorldInit.myPseudo);
   });
 })();
+/* MAF-WORLD-TAXI-V1 : app Taxi du telephone. Carte -> prix fixe selon la distance -> course en Porsche jaune
+   (camera drone, ou vue interieure en premiere personne). Le prix est recalcule et debite par le serveur (/api/world/wallet/taxi). */
+var mafTaxi = { active: false, pick: false, opt: 1, dist: 0, pts: null, busy: false, bound: false };
+const TAXI_OPTS = [{ s: 10, name: 'Éco', m: 1 }, { s: 8, name: 'Confort', m: 1.4 }, { s: 5, name: 'Rapide', m: 2 }, { s: 3, name: 'Express', m: 3 }];
+const taxiFare = (d, o) => Math.round(Math.max(200, 100 + 8 * d) * TAXI_OPTS[o].m / 10) * 10;
+const taxiMoney = n => '$' + wwFmt(n);
+
+function taxiSheet() {
+  let s = document.getElementById('mafTaxiSheet');
+  if (s) return s;
+  const st = document.createElement('style');
+  st.textContent = '#mafTaxiSheet{position:absolute;left:8px;right:8px;bottom:8px;z-index:30;box-sizing:border-box;padding:12px;border-radius:20px;background:rgba(12,20,32,.95);color:#fff;font:600 14px system-ui,sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.55)}' +
+    '#mafTaxiSheet .tx-h{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}' +
+    '#mafTaxiSheet .tx-o{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}' +
+    '#mafTaxiSheet .tx-c{display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 2px;border:2px solid transparent;border-radius:12px;background:#243246;color:#fff;font:inherit;cursor:pointer}' +
+    '#mafTaxiSheet .tx-c b{font-size:17px}#mafTaxiSheet .tx-c small{font-size:10px;opacity:.75}#mafTaxiSheet .tx-c span{font-size:12px;color:#ffd166}' +
+    '#mafTaxiSheet .tx-c[aria-pressed=true]{border-color:#ffc400;background:#3a3118}' +
+    '#mafTaxiSheet .tx-go{width:100%;margin-top:10px;padding:12px;border:0;border-radius:14px;background:#ffc400;color:#111;font:800 15px system-ui,sans-serif;cursor:pointer}' +
+    '#mafTaxiSheet .tx-go:disabled{opacity:.55}';
+  document.head.appendChild(st);
+  s = document.createElement('div');
+  s.id = 'mafTaxiSheet'; s.hidden = true;
+  s.innerHTML = '<div class="tx-h"><b>🚕 Taxi</b><span class="tx-d"></span></div><div class="tx-o"></div><button type="button" class="tx-go"></button>';
+  s.addEventListener('click', e => {
+    const c = e.target.closest('.tx-c');
+    if (c) { mafTaxi.opt = +c.dataset.o; taxiSheetUpdate(); return; }
+    if (e.target.closest('.tx-go')) taxiOrder();
+  });
+  ['pointerdown', 'keydown', 'keyup'].forEach(t => s.addEventListener(t, e => e.stopPropagation()));
+  ui.worldMapDialog.appendChild(s);
+  return s;
+}
+
+function taxiSheetUpdate() {
+  const s = taxiSheet(), T = mafTaxi, dest = T.pick ? mm.destination : null;
+  if (!dest) { s.hidden = true; return; }
+  const pts = planWorldMapRoute({ x: playerX(), z: playerZ() }, dest);
+  let L = 0;
+  for (let i = 1; i < pts.length; i++) L += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
+  T.pts = pts; T.dist = Math.round(L);
+  s.hidden = false;
+  const near = T.dist < 15;
+  s.querySelector('.tx-d').textContent = near ? 'Trop près, marche !' : 'Distance : ' + T.dist + ' m';
+  s.querySelector('.tx-o').innerHTML = near ? '' : TAXI_OPTS.map((o, i) =>
+    '<button type="button" class="tx-c" data-o="' + i + '" aria-pressed="' + (i === T.opt) + '"><b>' + o.s + ' s</b><small>' + o.name + '</small><span>' + taxiMoney(taxiFare(T.dist, i)) + '</span></button>').join('');
+  const go = s.querySelector('.tx-go');
+  go.hidden = near;
+  go.textContent = 'Commander · ' + taxiMoney(taxiFare(T.dist, T.opt));
+}
+
+(function () {
+  const sel = selectWorldMapDestination, clr = clearWorldMapRoute;
+  selectWorldMapDestination = function (p) { sel(p); if (mafTaxi.pick) taxiSheetUpdate(); };
+  clearWorldMapRoute = function () { clr.apply(this, arguments); if (mafTaxi.pick) taxiSheetUpdate(); };
+})();
+
+function taxiOpen() {
+  const T = mafTaxi;
+  if (T.active) return;
+  if (player.mode !== 'walk' || player.seating || rideCur()) { toast('Descends de ton véhicule ou lève-toi pour appeler un taxi.'); return; }
+  if (!MP.ready || !MP.token || !scene || !THREE) { toast('Connexion World en cours, réessaie dans un instant.'); return; }
+  const d = ui.worldMapDialog;
+  if (d.open) return;
+  if (!T.bound) {
+    T.bound = true;
+    d.addEventListener('close', () => { T.pick = false; const s = document.getElementById('mafTaxiSheet'); if (s) s.hidden = true; });
+  }
+  keys.clear(); lookAccum.x = lookAccum.y = 0;
+  if (pointerLocked) { try { document.exitPointerLock(); } catch (e) { /* pas grave */ } }
+  T.pick = true;
+  clearWorldMapRoute('Touche ta destination sur la carte pour appeler un taxi.');
+  d.showModal(); worldMapGlass(); drawExpandedWorldMap(); taxiSheetUpdate();
+}
+
+async function taxiOrder() {
+  const T = mafTaxi;
+  if (T.busy || !T.pick || !mm.destination || T.dist < 15) return;
+  const go = document.querySelector('#mafTaxiSheet .tx-go');
+  T.busy = true; if (go) go.disabled = true;
+  try {
+    const pts = T.pts, opt = T.opt;
+    const d = await wwCall('/taxi', { distance: T.dist, option: opt });
+    WW.world = Number(d.world_cash) || 0; hudDirty = true;
+    try { wwRender(); } catch (e) { /* fenetre portefeuille absente */ }
+    T.pick = false;
+    ui.worldMapDialog.close();
+    clearWorldMapRoute();
+    taxiStart(pts, opt);
+  } catch (e) {
+    toast(e.message || 'Course impossible.', 'bad');
+  } finally { T.busy = false; if (go) go.disabled = false; }
+}
+
+/* Peinture : on repere le materiau « carrosserie » du modele (par son nom, sinon le plus grand) et on le passe en jaune. */
+function taxiTint(root) {
+  const cand = new Map(), box = new THREE.Box3(), sz = new THREE.Vector3();
+  const skip = /glass|window|vitre|tire|tyre|rubber|pneu|light|lamp|phare|interior|seat|carbon|chrome|rim|wheel|jante|brake|disc|plate|logo|badge|grille|black/i;
+  root.updateMatrixWorld(true);
+  root.traverse(o => {
+    if (!o.isMesh || !o.material) return;
+    box.setFromObject(o); box.getSize(sz);
+    const vol = sz.x * sz.y * sz.z;
+    (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => {
+      if (m.transparent || m.opacity < 1 || skip.test(m.name || '')) return;
+      cand.set(m, (cand.get(m) || 0) + vol);
+    });
+  });
+  let list = [...cand.keys()].filter(m => /paint|body|exterior|coque|carrosserie|shell/i.test(m.name || ''));
+  if (!list.length) {
+    let best = null, bv = -1;
+    cand.forEach((v, m) => { if (v > bv) { bv = v; best = m; } });
+    if (best) list = [best];
+  }
+  const swap = new Map();
+  list.forEach(m => {
+    const c = m.clone();
+    if (c.color) c.color.set(0xffc21a);
+    c.map = null;
+    if ('metalness' in c) { c.metalness = 0.55; c.roughness = 0.28; }
+    swap.set(m, c);
+  });
+  root.traverse(o => {
+    if (!o.isMesh || !o.material) return;
+    o.material = Array.isArray(o.material) ? o.material.map(m => swap.get(m) || m) : (swap.get(o.material) || o.material);
+  });
+}
+
+function taxiSign(mesh) {
+  const cv = document.createElement('canvas'); cv.width = 128; cv.height = 48;
+  const c = cv.getContext('2d');
+  c.fillStyle = '#fff6c9'; c.fillRect(0, 0, 128, 48);
+  c.fillStyle = '#111'; c.font = '800 34px system-ui,sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('TAXI', 64, 26);
+  const m = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.16, 0.26), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv) }));
+  m.position.set(0, 1.27, 0);
+  mesh.add(m);
+}
+
+function taxiHud(on) {
+  let h = document.getElementById('mafTaxiHud');
+  if (!on) { if (h) h.remove(); return; }
+  if (h) return;
+  h = document.createElement('div');
+  h.id = 'mafTaxiHud';
+  h.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(18px + env(safe-area-inset-bottom,0px));z-index:60;display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:999px;background:rgba(12,20,32,.82);color:#fff;font:700 13px system-ui,sans-serif;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)';
+  h.innerHTML = '<span>🚕</span><div style="width:110px;height:6px;border-radius:3px;background:rgba(255,255,255,.25);overflow:hidden"><i id="mafTaxiBar" style="display:block;height:100%;width:0;background:#ffc400"></i></div>' +
+    '<button type="button" id="mafTaxiView" style="border:0;border-radius:999px;padding:7px 12px;background:#ffc400;color:#111;font:800 12px system-ui,sans-serif;cursor:pointer">👁 Intérieur</button>';
+  ['pointerdown', 'touchstart', 'mousedown'].forEach(t => h.addEventListener(t, e => e.stopPropagation()));
+  h.querySelector('#mafTaxiView').onclick = e => {
+    mafTaxi.view = mafTaxi.view === 'drone' ? 'cabin' : 'drone';
+    e.currentTarget.textContent = mafTaxi.view === 'drone' ? '👁 Intérieur' : '🚁 Drone';
+  };
+  document.body.appendChild(h);
+}
+
+function taxiStart(pts, opt) {
+  const T = mafTaxi, segs = [];
+  let len = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i], l = Math.hypot(b.x - a.x, b.z - a.z);
+    if (l < 0.05) continue;
+    segs.push({ a, b, l, c: len, yaw: Math.atan2(b.x - a.x, b.z - a.z) });
+    len += l;
+  }
+  if (!segs.length) return;
+  Object.assign(T, { segs, len, dur: TAXI_OPTS[opt].s, t: 0, view: 'drone', orbit: 0, speed: 0, cp: null,
+    x: segs[0].a.x, z: segs[0].a.z, yaw: segs[0].yaw, active: true });
+  keys.clear();
+  if (player.mesh) player.mesh.visible = false;
+  const v = makeVehicle(Object.assign({}, PORSCHE_T, { color: 0xffc21a }), T.x, T.z, T.yaw);
+  const base = v.mesh.children.slice();
+  scene.add(v.mesh);
+  taxiSign(v.mesh);
+  T.v = v;
+  mpCarSource().then(w => {
+    if (!w || T.v !== v) return;
+    const skin = w.clone(true);
+    taxiTint(skin);
+    base.forEach(ch => { ch.visible = false; });
+    v.mesh.add(skin);
+  });
+  taxiHud(true);
+  toast('🚕 Course lancée · ' + TAXI_OPTS[opt].s + ' s');
+}
+
+function taxiTick(dt) {
+  const T = mafTaxi, v = T.v, D = T.dur;
+  T.t += dt;
+  // profil de vitesse : montee 18 %, croisiere, freinage 18 %
+  const tr = D * 0.18, vp = T.len / (D - tr), u = Math.min(T.t, D);
+  const s = u < tr ? 0.5 * (vp / tr) * u * u : u <= D - tr ? 0.5 * vp * tr + vp * (u - tr) : T.len - 0.5 * (vp / tr) * (D - u) * (D - u);
+  let g = T.segs[T.segs.length - 1];
+  for (const q of T.segs) if (s <= q.c + q.l) { g = q; break; }
+  const f = clamp((s - g.c) / g.l, 0, 1);
+  const x = g.a.x + (g.b.x - g.a.x) * f, z = g.a.z + (g.b.z - g.a.z) * f;
+  T.speed = Math.hypot(x - T.x, z - T.z) / Math.max(dt, 1e-3);
+  T.x = x; T.z = z;
+  T.yaw += angDelta(T.yaw, g.yaw) * (1 - Math.exp(-10 * dt));
+  v.x = x; v.z = z; v.y = groundY(x, z); v.yaw = T.yaw;
+  v.wheelSpin += T.speed * dt / 0.36;
+  v.steer = clamp(angDelta(T.yaw, g.yaw), -0.5, 0.5);
+  applyVehicleMesh(v);
+  v.mesh.visible = true;
+  // le joueur est « dans » le taxi : sa position suit (carte, presence), son corps reste cache
+  player.x = x; player.z = z; player.y = v.y; player.yaw = T.yaw; player.vx = player.vz = player.vy = 0; player.speed = 0;
+  if (player.mesh) player.mesh.visible = false;
+  const bar = document.getElementById('mafTaxiBar');
+  if (bar) bar.style.width = (100 * Math.min(1, T.t / D)).toFixed(1) + '%';
+
+  const fx = Math.sin(T.yaw), fz = Math.cos(T.yaw);
+  if (T.view === 'cabin') {
+    if (camera.near !== 0.15) { camera.near = 0.15; camera.updateProjectionMatrix(); }
+    const rx = -Math.cos(T.yaw), rz = Math.sin(T.yaw), bob = Math.sin(T.t * 14) * 0.004 * Math.min(1, T.speed / 20);
+    const ex = x + fx * 0.05 - rx * 0.36, ez = z + fz * 0.05 - rz * 0.36, ey = v.y + 1.02 + bob;
+    camera.position.set(ex, ey, ez);
+    camera.lookAt(ex + fx * 12, ey - 0.3, ez + fz * 12);
+    T.cp = null;
+  } else {
+    if (camera.near !== 0.3) { camera.near = 0.3; camera.updateProjectionMatrix(); }
+    T.orbit += dt * 0.4;
+    const sp = Math.min(T.speed, 150), ang = T.yaw + Math.PI + Math.sin(T.orbit) * 0.9, R = 12 + sp * 0.04;
+    const tx = x + Math.sin(ang) * R, tz = z + Math.cos(ang) * R, ty = v.y + 7 + sp * 0.03;
+    if (!T.cp) T.cp = new THREE.Vector3(tx, ty, tz);
+    const k = 1 - Math.exp(-6 * dt);
+    T.cp.x += (tx - T.cp.x) * k; T.cp.y += (ty - T.cp.y) * k; T.cp.z += (tz - T.cp.z) * k;
+    camera.position.copy(T.cp);
+    camera.lookAt(x + fx * 4, v.y + 0.7, z + fz * 4);
+  }
+  if (T.t >= D + 0.4) taxiEnd();
+}
+
+function taxiEnd() {
+  const T = mafTaxi, v = T.v;
+  T.active = false;
+  taxiHud(false);
+  const px = T.x - Math.sin(T.yaw) * 3, pz = T.z - Math.cos(T.yaw) * 3;   // on descend derriere le taxi
+  player.x = px; player.z = pz; player.y = groundY(px, pz);
+  player.vx = player.vz = player.vy = 0; player.speed = 0; player.onGround = true; player.yaw = T.yaw;
+  if (player.mesh) player.mesh.visible = true;
+  cam.yaw = T.yaw + Math.PI; cam.pitch = -0.14;
+  if (cam.pos) cam.pos.copy(camera.position);
+  if (cam.look) cam.look.set(px, player.y + 1.45, pz);
+  camera.near = 0.3; camera.updateProjectionMatrix();
+  toast('🚕 Arrivée à destination', 'good');
+  setTimeout(() => { if (v && v.mesh.parent) v.mesh.parent.remove(v.mesh); }, 5000);
+}
+
 /* MAF-TOUCH-LOCK-V1 : l'ecran du jeu ne doit jamais defiler ni se soulever (un doigt qui glissait trop bas
    faisait bouger la page parente). Seules les zones vraiment defilables (menus, chat, champs) gardent leur defilement. */
 (function () {
