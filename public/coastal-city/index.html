@@ -2390,6 +2390,32 @@ function addFastFoodColliders() {
 // - ombres retirees sur les tout petits objets ; matrices figees (plus de recalcul a chaque image)
 // Tout ou rien : si la moindre etape echoue, le modele d'origine est garde tel quel.
 // MAF-DRAWCALLS-V2 : opt = fusion des decors fixes (villas, loft, lounge) sans figer le modele.
+// MAF-DRAWCALLS-V3 : geometries converties au meme format pour que les pieces puissent etre fusionnees.
+function mafFlat(geo, mat, matrix) {
+  const out = new THREE.BufferGeometry(), n = geo.attributes.position.count;
+  const want = { position: 3, normal: 3, uv: 2 };
+  if (mat.aoMap || mat.lightMap) want.uv1 = 2;
+  if (mat.vertexColors && geo.attributes.color) want.color = geo.attributes.color.itemSize;
+  if (!geo.attributes.normal) { geo = geo.clone(); geo.computeVertexNormals(); }
+  for (const name in want) {
+    const size = want[name], a = geo.attributes[name], arr = new Float32Array(n * size);
+    if (a) for (let i = 0; i < n; i++) {
+      arr[i * size] = a.getX(i); arr[i * size + 1] = a.getY(i);
+      if (size > 2) arr[i * size + 2] = a.getZ(i);
+      if (size > 3) arr[i * size + 3] = a.getW(i);
+    }
+    out.setAttribute(name, new THREE.BufferAttribute(arr, size));
+  }
+  const ix = geo.index ? Array.from(geo.index.array) : Array.from({ length: n }, (_, i) => i);
+  if (matrix.determinant() < 0) for (let i = 0; i + 2 < ix.length; i += 3) { const t = ix[i + 1]; ix[i + 1] = ix[i + 2]; ix[i + 2] = t; }
+  out.setIndex(ix);
+  return out.applyMatrix4(matrix);
+}
+function mafMatKey(m) {
+  const id = t => t ? (t.source ? t.source.uuid : t.uuid) : 0;
+  return [m.type, m.color && m.color.getHex(), m.emissive && m.emissive.getHex(), m.emissiveIntensity, id(m.map), id(m.normalMap), id(m.roughnessMap),
+    id(m.metalnessMap), id(m.emissiveMap), id(m.aoMap), id(m.alphaMap), m.metalness, m.roughness, m.clearcoat, m.opacity, m.transparent, m.alphaTest, m.side, m.vertexColors].join(',');
+}
 async function optimizeFastfood(model, opt) {
   try {
     const { mergeGeometries } = await import('three/addons/utils/BufferGeometryUtils.js');
@@ -2406,10 +2432,8 @@ async function optimizeFastfood(model, opt) {
       if (opt) {
         if (obj.children.length) return;
         for (let o = obj; o && o !== model; o = o.parent) if (opt.keep && opt.keep.includes(o)) return;
-        const at = obj.geometry.attributes;
-        if (!at.position || !(at.position.array instanceof Float32Array) || Object.values(at).some(a => a.isInterleavedBufferAttribute)) return;
         const mt = obj.material;
-        if (mt && mt.transparent && !(mt.transmission > 0) && !glass.has(mt)) return;
+        if (!opt.one && mt && mt.transparent && !(mt.transmission > 0) && !glass.has(mt)) return;
       }                      // elements deja masques (portes, decors lointains)
       const mat = obj.material, geo = obj.geometry;
       if (!mat || Array.isArray(mat) || obj.isSkinnedMesh || obj.isInstancedMesh || !geo.attributes.position ||
@@ -2419,14 +2443,14 @@ async function optimizeFastfood(model, opt) {
         mat.transmission = 0; mat.transparent = true; mat.depthWrite = false; mat.needsUpdate = true;
       }
       rel.multiplyMatrices(inv, obj.matrixWorld);
-      if (rel.determinant() < 0) return;                            // miroir : on ne touche pas
+      if (!opt && rel.determinant() < 0) return;                            // miroir : on ne touche pas
       if (!geo.boundingBox) geo.computeBoundingBox();
       bb.copy(geo.boundingBox).applyMatrix4(obj.matrixWorld);
       bb.getSize(size);
       const cast = !!obj.castShadow && Math.max(size.x, size.y, size.z) >= 0.5;
       bb.getCenter(ctr).applyMatrix4(inv);
       const attrs = Object.keys(geo.attributes).sort().map(n => n + geo.attributes[n].itemSize + (geo.attributes[n].normalized ? 'n' : '')).join(',');
-      const key = [mat.uuid, cast ? 1 : 0, obj.receiveShadow ? 1 : 0, Math.floor(ctr.x / CELL), Math.floor(ctr.z / CELL), geo.index ? 1 : 0, attrs].join('|');
+      const key = [opt && opt.one ? mafMatKey(mat) : mat.uuid, cast ? 1 : 0, obj.receiveShadow ? 1 : 0, opt && opt.one ? 0 : Math.floor(ctr.x / CELL) + ',' + Math.floor(ctr.z / CELL), opt ? '' : (geo.index ? 1 : 0) + attrs].join('|');
       let g = groups.get(key);
       if (!g) { g = { mat, cast, recv: !!obj.receiveShadow, list: [] }; groups.set(key, g); }
       g.list.push({ obj, m: rel.clone() });
@@ -2434,7 +2458,7 @@ async function optimizeFastfood(model, opt) {
     const built = [], replaced = [];
     for (const g of groups.values()) {
       if (g.list.length < 2) continue;
-      const geos = g.list.map(e => e.obj.geometry.clone().applyMatrix4(e.m));
+      const geos = g.list.map(e => opt ? mafFlat(e.obj.geometry, g.mat, e.m) : e.obj.geometry.clone().applyMatrix4(e.m));
       const merged = mergeGeometries(geos, false);
       if (!merged) continue;
       const mesh = new THREE.Mesh(merged, g.mat);
@@ -8413,6 +8437,30 @@ function governQuality() {
   if (QUAL.lowStreak >= 4 && QUAL.level > 0) { applyLevel(QUAL.level - 1); QUAL.lowStreak = 0; }
   if (QUAL.highStreak >= 12 && QUAL.level < 2) { applyLevel(QUAL.level + 1); QUAL.highStreak = 0; }
 }
+function mafTopDraws() {
+  if (mafTopDraws.t && nowMs() - mafTopDraws.t < 2000) return mafTopDraws.txt;
+  mafTopDraws.t = nowMs();
+  const fr = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+  const list = [];
+  const count = o => {
+    if (!o.visible) return 0;
+    let n = 0;
+    if (o.isSprite || ((o.isMesh || o.isLine || o.isPoints) && (!o.frustumCulled || fr.intersectsObject(o))))
+      n = Array.isArray(o.material) ? Math.max(1, o.geometry.groups.length) : 1;
+    for (const c of o.children) n += count(c);
+    return n;
+  };
+  const roots = [];
+  for (const o of scene.children) { if (o === world.group) roots.push(...o.children); else roots.push(o); }
+  for (const o of roots) {
+    const n = count(o);
+    if (!n) continue;
+    let name = o.name; o.traverse(c => { if (!name) name = c.name; });
+    list.push([n, (name || o.type).slice(0, 18) + ' @' + o.position.x.toFixed(0) + ',' + o.position.z.toFixed(0)]);
+  }
+  list.sort((a, b) => b[0] - a[0]);
+  return (mafTopDraws.txt = list.slice(0, 4).map(e => e[0] + ' ' + e[1]).join('\n'));
+}
 function drawPerf() {
   const info = renderer.info.render;
   const sorted = frameTimes.slice().sort((a, b) => a - b);
@@ -8423,7 +8471,7 @@ function drawPerf() {
     'quality ' + QL[QUAL.level].name + (QUAL.mode === 'auto' ? ' (auto)' : '') + '   ' + fmtClock(env.tod) + '\n' +
     'geo ' + renderer.info.memory.geometries + '  tex ' + renderer.info.memory.textures + '  prog ' + (renderer.info.programs ? renderer.info.programs.length : '?') + '\n' +
     'move ' + input.moveX.toFixed(1) + ',' + input.moveZ.toFixed(1) + '  stick ' + touchState.stickId + '  pos ' + playerX().toFixed(0) + ',' + playerZ().toFixed(0) +
-    (player.seating ? '  ASSIS' : '') + (DBG.err ? '\nERR x' + DBG.n + ' ' + DBG.err : '');
+    (player.seating ? '  ASSIS' : '') + '\nTOP\n' + mafTopDraws() + (DBG.err ? '\nERR x' + DBG.n + ' ' + DBG.err : '');
 }
 function updatePrompt() {
   if (menuOpen() || player.seating || villaSeatUI.focused) { setPrompt(''); return; }
@@ -10025,6 +10073,7 @@ function mpCarSource() {
       inner.rotation.y = Math.PI;                      // l'avant du modele est vers -Z : on le retourne
       const wrap = new THREE.Group();
       wrap.add(inner);
+      await optimizeFastfood(wrap, { one: true });
       return wrap;
     })().catch(err => { MP.carP = null; MP.carFail = (MP.carFail || 0) + 1; return null; });
   }
@@ -10151,7 +10200,9 @@ function mpCarModel(id) {
     p = (async () => {
       const L = await mpLoaders();
       const g = await new Promise((ok, ko) => L.gltf.load(MP.base + def.file, ok, undefined, ko));
-      return mpCarWrap(g.scene, def.len || 4.6, !!def.flip);
+      const w = mpCarWrap(g.scene, def.len || 4.6, !!def.flip);
+      await optimizeFastfood(w, { one: true });
+      return w;
     })().catch(() => { mpCarCache.delete(id); return null; });
     mpCarCache.set(id, p);
   }
@@ -10384,7 +10435,9 @@ function polLoad() {
     const L = await mpLoaders();
     const url = new URL(POLICE_FILE, document.baseURI).href;
     const g = await new Promise((ok, ko) => L.gltf.load(url, ok, undefined, ko));
-    POL.model = mpCarWrap(g.scene, 4.9, POLICE_FLIP);
+    const w = mpCarWrap(g.scene, 4.9, POLICE_FLIP);
+    await optimizeFastfood(w, { one: true });
+    POL.model = w;
   })().catch(() => { POL.fail++; }).then(() => { POL.loading = false; });
 }
 function polMake(k) {
