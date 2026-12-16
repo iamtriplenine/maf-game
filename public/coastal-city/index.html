@@ -2197,6 +2197,10 @@ function clubBuildShell(G) {
     new THREE.MeshBasicMaterial({ map: clubSign(), transparent: true, toneMapped: false }));
   sign.position.set(1.6, 3.85, Z + 0.03);
   grp.add(sign);
+  /* MAF-CLUB-DOOR-V1 : porte fermee (appui dessus = bouton Entrer / Sortir) */
+  CLUB.door = box(dl, 0, Z - 0.26, dr, 2.7, Z - 0.1, new THREE.MeshStandardMaterial({ color: 0x0b0c11, roughness: 0.45, metalness: 0.6 }), true);
+  box(CLUB_DOOR_X - 0.03, 0.12, Z - 0.09, CLUB_DOOR_X + 0.03, 2.58, Z - 0.05, cyn);
+  box(dr - 0.4, 1.0, Z - 0.1, dr - 0.3, 1.35, Z + 0.02, mag);
   G.add(grp);
   // collisions : 3 murs pleins + facade percee par la porte
   clubCollider(-X, -Z, X, -Z + 0.3);
@@ -2204,6 +2208,7 @@ function clubBuildShell(G) {
   clubCollider(X - 0.3, -Z, X, Z);
   clubCollider(-X, Z - 0.3, dl, Z);
   clubCollider(dr, Z - 0.3, X, Z);
+  clubCollider(dl, Z - 0.3, dr, Z);   // MAF-CLUB-DOOR-V1 : porte fermee
 }
 
 // Appelee pour chaque batiment genere : le premier grand lot du bloc sud de la place centrale est remplace.
@@ -2305,6 +2310,7 @@ function mafFarTick(px, pz) {
 
 // chargement a l'approche + neons qui pulsent au rythme de la salle
 function clubTick(night, px, pz) {
+  clubGuard(px, pz);   // MAF-CLUB-DOOR-V1
   const c = world.club;
   if (!c) return;
   if (CLUB.model && CLUB.key !== c.x + ',' + c.z + ',' + c.rot) { scene.remove(CLUB.model); CLUB.model = null; CLUB.mats = null; }   // ville regeneree
@@ -2331,6 +2337,88 @@ function clubLightsOffer(night, x, z) {
     const p = clubToWorld(L.lx, L.lz);
     lpOffer(3.4 * k * (0.65 + 0.35 * Math.sin(t * 4 + L.ph)), p.x, CURB_H + L.ly * (c.sy || 1), p.z, L.color, 14, 1.4, x, z);
   }
+}
+
+/* MAF-CLUB-DOOR-V1 : porte fermee + bouton Entrer / Sortir + musique en boucle (club-music.mp3), audible seulement a l'interieur. */
+CLUB.inside = false; CLUB.audio = null; CLUB.door = null; CLUB.btn = null; CLUB.btnTimer = 0;
+function clubMusic(on) {
+  try {
+    if (on) {
+      if (!CLUB.audio) {
+        const a = new Audio(new URL('./club-music.mp3', document.baseURI).href);
+        a.loop = true; a.preload = 'auto'; a.volume = 0.85;
+        a.onerror = () => console.warn('Night club : club-music.mp3 introuvable.');
+        CLUB.audio = a;
+      }
+      CLUB.audio.muted = !A.on;
+      const pr = CLUB.audio.play(); if (pr && pr.catch) pr.catch(() => {});
+    } else if (CLUB.audio) CLUB.audio.pause();
+  } catch (e) { /* musique indisponible : le jeu continue */ }
+}
+function clubBtnHide() {
+  clearTimeout(CLUB.btnTimer);
+  if (CLUB.btn) CLUB.btn.style.display = 'none';
+}
+function clubBtnShow() {
+  if (!CLUB.btn) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.id = 'clubDoorButton';
+    b.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(96px + env(safe-area-inset-bottom,0px));z-index:40;' +
+      'display:flex;align-items:center;gap:10px;min-height:48px;padding:10px 24px;border-radius:26px;border:1px solid #ff2bd6;' +
+      'background:#05030F;color:#fff;font:700 15px/1.2 "Segoe UI",system-ui,sans-serif;box-shadow:0 0 18px rgba(255,43,214,.45);cursor:pointer';
+    b.addEventListener('click', e => { e.stopPropagation(); audioResume(); clubGo(!CLUB.inside); });
+    document.body.appendChild(b);
+    CLUB.btn = b;
+  }
+  const into = !CLUB.inside;
+  const ico = into
+    ? '<path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/>'
+    : '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/>';
+  CLUB.btn.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ff2bd6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+    ico + '</svg><span>' + (into ? 'Entrer' : 'Sortir') + '</span>';
+  CLUB.btn.style.display = 'flex';
+  try { document.exitPointerLock(); } catch (e) {}
+  clearTimeout(CLUB.btnTimer);
+  CLUB.btnTimer = setTimeout(clubBtnHide, 8000);
+}
+// appui sur la porte (clic souris, ou toucher) : affiche le bouton
+function clubClickDoor(cx, cy) {
+  const c = world.club;
+  if (!c || !CLUB.door || player.mode !== 'walk' || player.seating || menuOpen()) return false;
+  const dp = clubToWorld(CLUB_DOOR_X, CLUB_Z);
+  if (Math.hypot(player.x - dp.x, player.z - dp.z) > 9) return false;
+  const ray = new THREE.Raycaster();
+  ray.setFromCamera(new THREE.Vector2(cx / innerWidth * 2 - 1, 1 - cy / innerHeight * 2), camera);
+  if (!ray.intersectObject(CLUB.door, false).length) return false;
+  clubBtnShow();
+  return true;
+}
+// entree / sortie directe (pas de marche dans la porte)
+function clubGo(toInside) {
+  const c = world.club;
+  if (!c) return;
+  const lz = toInside ? CLUB_Z - 2.6 : CLUB_Z + 2.4;
+  const p = clubToWorld(CLUB_DOOR_X, lz), q = clubToWorld(CLUB_DOOR_X, lz + (toInside ? -1 : 1));
+  player.x = p.x; player.z = p.z; player.y = groundY(p.x, p.z) + 0.05;
+  player.vx = player.vy = player.vz = 0;
+  player.yaw = Math.atan2(-(q.x - p.x), -(q.z - p.z));
+  cam.yaw = player.yaw + Math.PI; cam.pos.set(p.x, 8, p.z + 8);
+  CLUB.inside = toInside;
+  clubMusic(toInside);
+  clubBtnHide();
+}
+// securite : bouton masque si on s'eloigne ; musique coupee si on quitte la boite autrement (respawn, ville regeneree)
+function clubGuard(px, pz) {
+  const c = world.club;
+  if (CLUB.btn && CLUB.btn.style.display !== 'none') {
+    if (!c || player.mode !== 'walk') clubBtnHide();
+    else { const dp = clubToWorld(CLUB_DOOR_X, CLUB_Z); if (Math.hypot(px - dp.x, pz - dp.z) > 14) clubBtnHide(); }
+  }
+  if (!CLUB.inside) return;
+  if (!c) { CLUB.inside = false; clubMusic(false); return; }
+  const r = Math.hypot(CLUB_X * (c.sx || 1), CLUB_Z * (c.sz || 1)) + 3;
+  if (Math.hypot(px - c.x, pz - c.z) > r) { CLUB.inside = false; clubMusic(false); }
+  else if (CLUB.audio) CLUB.audio.muted = !A.on;
 }
 
 const world = {
@@ -8601,6 +8689,7 @@ function bbOpenAd(b) {
 // Clic souris sur la vraie surface 3D du panneau (pas sur les autres parties du modele).
 // MAF-BB-CLICK-EDIT-V1 : toucher la partie image ou « À LOUER » ouvre l'éditeur.
 function bbClickAd(clientX, clientY) {
+  if (clubClickDoor(clientX, clientY)) return true;   // MAF-CLUB-DOOR-V1
   if (!menuOpen() && !bb.place && mafLandMarket?.clickSign(clientX, clientY)) return true;
   if (!bb.ui || !bb.ui.dlg.hidden || !bb.ui.viewDlg.hidden || bb.place || !MP.ready || menuOpen() || player.mode !== 'walk') return false;
   const screens = [];
