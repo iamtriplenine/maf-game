@@ -1,9 +1,9 @@
 /* MAF-WORLD-BANK-V1 : application Banque du telephone. */
-(function () {
+(function start() {
   'use strict';
   const phone = document.getElementById('mafPhone');
   const page = phone && phone.querySelector('.mp-page');
-  if (!page) return;
+  if (!page) { setTimeout(start, 300); return; }
   const P = '#mafPhone .bk', fmt = n => Number(n || 0).toLocaleString('fr-FR');
   const css = document.createElement('style');
   css.textContent = P + '{display:none;position:absolute;left:0;right:0;top:52px;bottom:34px;flex-direction:column;gap:8px;padding:0 12px;overflow-y:auto;touch-action:pan-y;color:#111;text-align:left;font-size:12px}' +
