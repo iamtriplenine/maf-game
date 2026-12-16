@@ -130,6 +130,32 @@ export default function WorldPage() {
   const [portrait, setPortrait] = useState(false);
   const [rotBox, setRotBox] = useState(null);
 
+  // MAF-WORLD-BOTTOM-V2 : iPhone (application sur l'ecran d'accueil) : la page est calculee trop courte en vertical,
+  // on donne a la zone de jeu la hauteur reelle de l'ecran.
+  const [fullHeight, setFullHeight] = useState(null);
+  useEffect(() => {
+    const update = () => {
+      const app = window.navigator.standalone === true || !!window.matchMedia?.("(display-mode: standalone)").matches;
+      const ios = /iPhone|iPod/.test(window.navigator.userAgent);
+      const vertical = window.innerHeight > window.innerWidth;
+      setFullHeight(app && ios && vertical ? Math.max(window.screen.height, window.innerHeight) : null);
+    };
+    update();
+    window.addEventListener("resize", update);
+    window.addEventListener("orientationchange", update);
+    return () => {
+      window.removeEventListener("resize", update);
+      window.removeEventListener("orientationchange", update);
+    };
+  }, []);
+  useEffect(() => {
+    if (!playing || !fullHeight) return undefined;
+    const html = document.documentElement;
+    const before = html.style.minHeight;
+    html.style.minHeight = fullHeight + "px";
+    return () => { html.style.minHeight = before; };
+  }, [playing, fullHeight]);
+
   // MAF-TOUCH-LOCK-V1 : pendant le jeu, la page parente ne defile ni ne se soulève jamais
   // (un doigt qui glissait trop bas laissait voir le menu "Entrer dans le monde" et faisait sortir du jeu).
   useEffect(() => {
@@ -313,7 +339,7 @@ export default function WorldPage() {
       {playing && (
         <div
           className={"world-play" + (forceRotate && portrait ? " world-play--rotate" : "")}
-          style={forceRotate && portrait && rotBox ? rotBox : undefined}
+          style={fullHeight ? { bottom: "auto", height: fullHeight + "px" } : forceRotate && portrait && rotBox ? rotBox : undefined}
         >
           <iframe
             ref={frameRef}
