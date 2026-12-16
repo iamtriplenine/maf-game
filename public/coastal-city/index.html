@@ -10866,7 +10866,7 @@ function mpWorldNotices(list) {
     try { vSearch.blur(); } catch (e) { /* pas grave */ }
   }
   function openApp(app) {
-    if (app === 'taxi') { closeApp(); setOpen(false); taxiOpen(); return; }
+    if (app === 'taxi') setTimeout(taxiPhoneShow, 0);
     page.setAttribute('data-app', String(app || ''));
     page.classList.add('on'); page.setAttribute('aria-hidden', 'false');
     if (app === 'vehicules') { vSearch.value = ''; vehRender(); mpFetchCars(); }
@@ -10969,84 +10969,181 @@ function mpWorldNotices(list) {
     if (e.data.mafWorldInit.myPseudo) setName(e.data.mafWorldInit.myPseudo);
   });
 })();
-/* MAF-WORLD-TAXI-V1 : app Taxi du telephone. Carte -> prix fixe selon la distance -> course en Porsche jaune
-   (camera drone, ou vue interieure en premiere personne). Le prix est recalcule et debite par le serveur (/api/world/wallet/taxi). */
-var mafTaxi = { active: false, pick: false, opt: 1, dist: 0, pts: null, busy: false, bound: false };
+/* MAF-WORLD-TAXI-V2 : app Taxi DANS le telephone (carte, prix, options, commande). Seule la course se joue dans le monde :
+   Porsche jaune, camera drone ou vue interieure en premiere personne. Le prix est recalcule et debite par le serveur (/api/world/wallet/taxi). */
+var mafTaxi = { active: false, pick: false, opt: 1, dist: 0, pts: null, busy: false };
 const TAXI_OPTS = [{ s: 10, name: 'Éco', m: 1 }, { s: 8, name: 'Confort', m: 1.4 }, { s: 5, name: 'Rapide', m: 2 }, { s: 3, name: 'Express', m: 3 }];
 const taxiFare = (d, o) => Math.round(Math.max(200, 100 + 8 * d) * TAXI_OPTS[o].m / 10) * 10;
 const taxiMoney = n => '$' + wwFmt(n);
+var taxiPh = { built: false, x: 0, z: 0, zoom: 3, ptr: new Map(), raf: 0 };
 
-function taxiSheet() {
-  let s = document.getElementById('mafTaxiSheet');
-  if (s) return s;
-  const st = document.createElement('style');
-  st.textContent = '#mafTaxiSheet{position:absolute;left:8px;right:8px;bottom:8px;z-index:30;box-sizing:border-box;padding:12px;border-radius:20px;background:rgba(12,20,32,.95);color:#fff;font:600 14px system-ui,sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.55)}' +
-    '#mafTaxiSheet .tx-h{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}' +
-    '#mafTaxiSheet .tx-o{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}' +
-    '#mafTaxiSheet .tx-c{display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 2px;border:2px solid transparent;border-radius:12px;background:#243246;color:#fff;font:inherit;cursor:pointer}' +
-    '#mafTaxiSheet .tx-c b{font-size:17px}#mafTaxiSheet .tx-c small{font-size:10px;opacity:.75}#mafTaxiSheet .tx-c span{font-size:12px;color:#ffd166}' +
-    '#mafTaxiSheet .tx-c[aria-pressed=true]{border-color:#ffc400;background:#3a3118}' +
-    '#mafTaxiSheet .tx-go{width:100%;margin-top:10px;padding:12px;border:0;border-radius:14px;background:#ffc400;color:#111;font:800 15px system-ui,sans-serif;cursor:pointer}' +
-    '#mafTaxiSheet .tx-go:disabled{opacity:.55}';
-  document.head.appendChild(st);
-  s = document.createElement('div');
-  s.id = 'mafTaxiSheet'; s.hidden = true;
-  s.innerHTML = '<div class="tx-h"><b>🚕 Taxi</b><span class="tx-d"></span></div><div class="tx-o"></div><button type="button" class="tx-go"></button>';
-  s.addEventListener('click', e => {
-    const c = e.target.closest('.tx-c');
-    if (c) { mafTaxi.opt = +c.dataset.o; taxiSheetUpdate(); return; }
-    if (e.target.closest('.tx-go')) taxiOrder();
-  });
-  ['pointerdown', 'keydown', 'keyup'].forEach(t => s.addEventListener(t, e => e.stopPropagation()));
-  ui.worldMapDialog.appendChild(s);
-  return s;
+function taxiWhy() {
+  if (player.mode !== 'walk' || player.seating || rideCur()) return 'Descends de ton véhicule ou lève-toi pour appeler un taxi.';
+  if (!MP.ready || !MP.token || !scene || !THREE) return 'Connexion World en cours, réessaie dans un instant.';
+  return '';
 }
 
-function taxiSheetUpdate() {
-  const s = taxiSheet(), T = mafTaxi, dest = T.pick ? mm.destination : null;
-  if (!dest) { s.hidden = true; return; }
+function taxiView() {
+  const cv = taxiPh.cv, w = cv.clientWidth, h = cv.clientHeight;
+  if (!w || !h) return null;
+  const scale = Math.min(w / (2 * OUTER), h / (OUTER + WORLD_MAP_SOUTH)) * 0.94 * taxiPh.zoom;
+  return mapView(w, h, taxiPh.x, taxiPh.z, scale, 0);
+}
+
+function taxiZoom(f) { taxiPh.zoom = clamp(taxiPh.zoom * f, 1, WORLD_MAP_MAX_ZOOM); }
+
+function taxiTap(pt) {
+  const view = taxiView();
+  if (!view || !mafTaxi.pick) return;
+  let place = null, best = Infinity;
+  for (const c of WORLD_MAP_PLACES) {
+    const [x, y, vis] = mapEdgePoint(mapToScreen(view, c.x, c.z), view.w, view.h, 17, false);
+    if (!vis || Math.abs(pt.x - x) > 18 || pt.y < y - 20 || pt.y > y + 10) continue;
+    const d = Math.hypot(pt.x - x, pt.y - (y - 8));
+    if (d < best) { best = d; place = c; }
+  }
+  selectWorldMapDestination(place || screenToMap(view, pt.x, pt.y));
+}
+
+function taxiPhoneBuild() {
+  if (taxiPh.built) return;
+  const page = document.querySelector('#mafPhone .mp-page');
+  if (!page) return;
+  const st = document.createElement('style');
+  st.textContent = '#mafPhone .mt{display:none;position:absolute;inset:0;z-index:1;flex-direction:column;padding:0 12px 34px;color:#111;text-align:left}' +
+    '#mafPhone .mp-page[data-app=taxi] .mt{display:flex}#mafPhone .mp-page[data-app=taxi] .mp-exit{display:none}' +
+    '#mafPhone .mt-top{flex:none;height:42px;padding:2px 6px 0;display:flex;align-items:center;justify-content:space-between;font-size:15px;font-weight:700;color:#000}' +
+    '#mafPhone .mt-title{flex:none;margin:2px 2px 6px;font-size:21px;font-weight:800;letter-spacing:-.4px;line-height:24px;color:#000}' +
+    '#mafPhone .mt-map{position:relative;flex:1;min-height:90px;border-radius:14px;overflow:hidden;background:#12283a}' +
+    '#mafPhone .mt-map canvas{display:block;width:100%;height:100%;touch-action:none}' +
+    '#mafPhone .mt-z{position:absolute;right:6px;top:6px;display:flex;flex-direction:column;gap:4px}' +
+    '#mafPhone .mt-z button{width:28px;height:28px;border:0;border-radius:8px;background:rgba(255,255,255,.9);color:#111;font:800 16px system-ui,sans-serif;padding:0;cursor:pointer}' +
+    '#mafPhone .mt-panel{flex:none;padding-top:8px;font:600 12px system-ui,sans-serif}' +
+    '#mafPhone .mt-hint{color:#555;text-align:center;line-height:16px;padding:4px 0 2px}' +
+    '#mafPhone .mt-row{margin-bottom:6px;font-size:13px}' +
+    '#mafPhone .mt-opts{display:grid;grid-template-columns:1fr 1fr;gap:6px}' +
+    '#mafPhone .mt-c{display:flex;justify-content:space-between;align-items:center;padding:7px 9px;border:2px solid transparent;border-radius:11px;background:#ececf1;color:#111;font:inherit;cursor:pointer}' +
+    '#mafPhone .mt-c b{font-size:15px}#mafPhone .mt-c span{font-size:11px;color:#8a5a00}' +
+    '#mafPhone .mt-c[aria-pressed=true]{border-color:#f4a300;background:#fff2cc}' +
+    '#mafPhone .mt-go{width:100%;margin-top:7px;padding:10px;border:0;border-radius:12px;background:#ffc400;color:#111;font:800 14px system-ui,sans-serif;cursor:pointer}' +
+    '#mafPhone .mt-go:disabled{opacity:.55}';
+  document.head.appendChild(st);
+  const mt = document.createElement('div');
+  mt.className = 'mt';
+  mt.innerHTML = '<div class="mt-top"><span class="mt-time"></span></div><div class="mt-title">Taxi</div>' +
+    '<div class="mt-map"><canvas></canvas><div class="mt-z"><button type="button" data-z="in" aria-label="Zoomer">+</button><button type="button" data-z="out" aria-label="Dézoomer">−</button><button type="button" data-z="me" aria-label="Ma position">◎</button></div></div>' +
+    '<div class="mt-panel"></div>';
+  page.appendChild(mt);
+  taxiPh.mt = mt; taxiPh.cv = mt.querySelector('canvas'); taxiPh.panel = mt.querySelector('.mt-panel');
+  const cv = taxiPh.cv;
+  // la coque du telephone est mise a l'echelle (transform) : on ramene les coordonnees du doigt a celles de la carte
+  const loc = e => { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * cv.clientWidth / r.width, y: (e.clientY - r.top) * cv.clientHeight / r.height }; };
+  let tap = null, moved = 0, pinch = 0;
+  cv.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    const p = loc(e);
+    taxiPh.ptr.set(e.pointerId, p);
+    if (taxiPh.ptr.size === 1) { tap = p; moved = 0; } else moved = 99;
+    pinch = 0;
+    try { cv.setPointerCapture(e.pointerId); } catch (x) { /* pas grave */ }
+  });
+  cv.addEventListener('pointermove', e => {
+    if (!taxiPh.ptr.has(e.pointerId)) return;
+    const old = taxiPh.ptr.get(e.pointerId), p = loc(e);
+    taxiPh.ptr.set(e.pointerId, p);
+    const v = taxiView();
+    if (!v) return;
+    if (taxiPh.ptr.size >= 2) {
+      const [a, b] = [...taxiPh.ptr.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (pinch) taxiZoom(d / pinch);
+      pinch = d; moved = 99;
+      return;
+    }
+    moved += Math.hypot(p.x - old.x, p.y - old.y);
+    taxiPh.x = clamp(taxiPh.x - (p.x - old.x) / v.scale, -OUTER, OUTER);
+    taxiPh.z = clamp(taxiPh.z - (p.y - old.y) / v.scale, -OUTER, WORLD_MAP_SOUTH);
+  });
+  const up = e => {
+    if (!taxiPh.ptr.has(e.pointerId)) return;
+    taxiPh.ptr.delete(e.pointerId);
+    if (e.type === 'pointerup' && tap && moved < 6 && !taxiPh.ptr.size) taxiTap(loc(e));
+    if (!taxiPh.ptr.size) tap = null;
+    pinch = 0;
+  };
+  cv.addEventListener('pointerup', up);
+  cv.addEventListener('pointercancel', up);
+  cv.addEventListener('wheel', e => { e.preventDefault(); taxiZoom(e.deltaY < 0 ? 1.25 : 0.8); }, { passive: false });
+  mt.addEventListener('click', e => {
+    const z = e.target.closest('[data-z]');
+    if (z) {
+      if (z.dataset.z === 'in') taxiZoom(1.4);
+      else if (z.dataset.z === 'out') taxiZoom(1 / 1.4);
+      else { taxiPh.x = playerX(); taxiPh.z = playerZ(); }
+      return;
+    }
+    const c = e.target.closest('.mt-c');
+    if (c) { mafTaxi.opt = +c.dataset.o; taxiPhoneUpdate(); return; }
+    if (e.target.closest('.mt-go')) taxiOrder();
+  });
+  taxiPh.built = true;
+}
+
+function taxiPhoneUpdate() {
+  if (!taxiPh.built) return;
+  const T = mafTaxi, p = taxiPh.panel, why = taxiWhy(), dest = T.pick ? mm.destination : null;
+  if (why) { p.innerHTML = '<div class="mt-hint">' + why + '</div>'; return; }
+  if (!dest) {
+    const msg = ui.worldMapHint ? ui.worldMapHint.textContent : '';
+    p.innerHTML = '<div class="mt-hint">' + (/^Choisis/.test(msg) ? msg : 'Touche ta destination sur la carte.') + '</div>';
+    return;
+  }
   const pts = planWorldMapRoute({ x: playerX(), z: playerZ() }, dest);
   let L = 0;
   for (let i = 1; i < pts.length; i++) L += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
   T.pts = pts; T.dist = Math.round(L);
-  s.hidden = false;
-  const near = T.dist < 15;
-  s.querySelector('.tx-d').textContent = near ? 'Trop près, marche !' : 'Distance : ' + T.dist + ' m';
-  s.querySelector('.tx-o').innerHTML = near ? '' : TAXI_OPTS.map((o, i) =>
-    '<button type="button" class="tx-c" data-o="' + i + '" aria-pressed="' + (i === T.opt) + '"><b>' + o.s + ' s</b><small>' + o.name + '</small><span>' + taxiMoney(taxiFare(T.dist, i)) + '</span></button>').join('');
-  const go = s.querySelector('.tx-go');
-  go.hidden = near;
-  go.textContent = 'Commander · ' + taxiMoney(taxiFare(T.dist, T.opt));
+  if (T.dist < 15) { p.innerHTML = '<div class="mt-hint">Trop près, marche !</div>'; return; }
+  p.innerHTML = '<div class="mt-row"><b>Distance : ' + T.dist + ' m</b></div><div class="mt-opts">' +
+    TAXI_OPTS.map((o, i) => '<button type="button" class="mt-c" data-o="' + i + '" aria-pressed="' + (i === T.opt) + '"><b>' + o.s + ' s</b><span>' + taxiMoney(taxiFare(T.dist, i)) + '</span></button>').join('') +
+    '</div><button type="button" class="mt-go">Commander · ' + taxiMoney(taxiFare(T.dist, T.opt)) + '</button>';
+}
+
+function taxiPhoneLoop() {
+  const page = document.querySelector('#mafPhone .mp-page');
+  if (!page || !page.classList.contains('on') || page.getAttribute('data-app') !== 'taxi') { taxiPh.raf = 0; mafTaxi.pick = false; return; }
+  const v = taxiView();
+  if (v) paintWorldMap(taxiPh.cv, v, false);
+  taxiPh.mt.querySelector('.mt-time').textContent = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  taxiPh.raf = requestAnimationFrame(taxiPhoneLoop);
+}
+
+function taxiPhoneShow() {
+  if (mafTaxi.active) return;
+  taxiPhoneBuild();
+  if (!taxiPh.built) return;
+  mafTaxi.pick = true;
+  clearWorldMapRoute('Touche ta destination sur la carte.');
+  taxiPh.x = playerX(); taxiPh.z = playerZ(); taxiPh.zoom = 3;
+  taxiPhoneUpdate();
+  if (!taxiPh.raf) taxiPh.raf = requestAnimationFrame(taxiPhoneLoop);
+}
+
+function taxiPhoneClose() {
+  const r = document.getElementById('mafPhone');
+  if (!r) return;
+  const h = r.querySelector('.mp-page .mp-homebtn'); if (h) h.click();   // ferme l'app
+  const b = r.querySelector('.mp-bar'); if (b) b.click();                  // range le telephone
 }
 
 (function () {
   const sel = selectWorldMapDestination, clr = clearWorldMapRoute;
-  selectWorldMapDestination = function (p) { sel(p); if (mafTaxi.pick) taxiSheetUpdate(); };
-  clearWorldMapRoute = function () { clr.apply(this, arguments); if (mafTaxi.pick) taxiSheetUpdate(); };
+  selectWorldMapDestination = function (p) { sel(p); if (mafTaxi.pick) taxiPhoneUpdate(); };
+  clearWorldMapRoute = function () { clr.apply(this, arguments); if (mafTaxi.pick) taxiPhoneUpdate(); };
 })();
-
-function taxiOpen() {
-  const T = mafTaxi;
-  if (T.active) return;
-  if (player.mode !== 'walk' || player.seating || rideCur()) { toast('Descends de ton véhicule ou lève-toi pour appeler un taxi.'); return; }
-  if (!MP.ready || !MP.token || !scene || !THREE) { toast('Connexion World en cours, réessaie dans un instant.'); return; }
-  const d = ui.worldMapDialog;
-  if (d.open) return;
-  if (!T.bound) {
-    T.bound = true;
-    d.addEventListener('close', () => { T.pick = false; const s = document.getElementById('mafTaxiSheet'); if (s) s.hidden = true; });
-  }
-  keys.clear(); lookAccum.x = lookAccum.y = 0;
-  if (pointerLocked) { try { document.exitPointerLock(); } catch (e) { /* pas grave */ } }
-  T.pick = true;
-  clearWorldMapRoute('Touche ta destination sur la carte pour appeler un taxi.');
-  d.showModal(); worldMapGlass(); drawExpandedWorldMap(); taxiSheetUpdate();
-}
 
 async function taxiOrder() {
   const T = mafTaxi;
-  if (T.busy || !T.pick || !mm.destination || T.dist < 15) return;
-  const go = document.querySelector('#mafTaxiSheet .tx-go');
+  if (T.busy || !T.pick || !mm.destination || T.dist < 15 || taxiWhy()) return;
+  const go = taxiPh.mt.querySelector('.mt-go');
   T.busy = true; if (go) go.disabled = true;
   try {
     const pts = T.pts, opt = T.opt;
@@ -11054,12 +11151,12 @@ async function taxiOrder() {
     WW.world = Number(d.world_cash) || 0; hudDirty = true;
     try { wwRender(); } catch (e) { /* fenetre portefeuille absente */ }
     T.pick = false;
-    ui.worldMapDialog.close();
     clearWorldMapRoute();
+    taxiPhoneClose();
     taxiStart(pts, opt);
   } catch (e) {
     toast(e.message || 'Course impossible.', 'bad');
-  } finally { T.busy = false; if (go) go.disabled = false; }
+  } finally { T.busy = false; const g = taxiPh.mt.querySelector('.mt-go'); if (g) g.disabled = false; }
 }
 
 /* Peinture : on repere le materiau « carrosserie » du modele (par son nom, sinon le plus grand) et on le passe en jaune. */
