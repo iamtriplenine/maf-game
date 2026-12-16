@@ -57,3 +57,7 @@
   transform-origin: 0 0;
   transform: rotate(90deg);
 }
+/* MAF-WORLD-BOTTOM-V1 : iPhone, application ajoutee a l'ecran d'accueil : inset:0 laisse une bande vide en bas en vertical. */
+@media (display-mode: standalone) and (orientation: portrait) {
+  .world-play { bottom: auto; height: 100vh; }
+}
