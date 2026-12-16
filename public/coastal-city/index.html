@@ -1841,6 +1841,16 @@ async function islandInit() {
       const url = new URL('./island-roads/' + n + '.glb', document.baseURI);
       models[n] = (await ld.loadAsync(url.href)).scene;
     }));
+    /* MAF-BRIDGE-OPEN-V1 : pont decouvert, on retire le toit et ses poteaux (tout ce qui depasse la bordure). */
+    models['road-bridge'].traverse(o => {
+      const g = o.isMesh && o.geometry;
+      if (!g || !g.index) return;
+      const pos = g.attributes.position, idx = g.index.array, keep = [];
+      for (let t = 0; t < idx.length; t += 3) {
+        if (Math.max(pos.getY(idx[t]), pos.getY(idx[t + 1]), pos.getY(idx[t + 2])) < 0.065) keep.push(idx[t], idx[t + 1], idx[t + 2]);
+      }
+      g.setIndex(keep);
+    });
     const G = new THREE.Group(); G.name = 'tropical-island'; const kit = new THREE.Group(); kit.name = 'island-kit'; G.add(kit);
     G.position.set(ISL.O.x, 0, ISL.O.z); G.rotation.y = ISL.PHI;
     const put = (name, x, y, z, rot, sx, sy, sz) => {
