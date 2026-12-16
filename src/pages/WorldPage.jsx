@@ -123,17 +123,6 @@ const measureRotBox = () => {
   };
 };
 
-const enterLandscapeOnly = async () => {
-  try {
-    const el = document.documentElement;
-    if (el.requestFullscreen && !document.fullscreenElement) await el.requestFullscreen();
-  } catch {
-    /* pas grave */
-  }
-  const result = await lockLandscape(true);
-  return !!(result && result.ok);
-};
-
 export default function WorldPage() {
   const [playing, setPlaying] = useState(false);
   const frameRef = useRef(null);
@@ -215,8 +204,8 @@ export default function WorldPage() {
   }, [playing, forceRotate, portrait, rotBox]);
 
   const enter = () => {
-    setForceRotate(true); // tant que le verrouillage n'a pas reussi, on tourne la page si le telephone est a la verticale
-    void enterLandscapeOnly().then((ok) => setForceRotate(!ok));
+    // MAF-WORLD-PORTRAIT-V1 : plein ecran sans forcer le paysage ; le jeu suit la rotation du telephone.
+    tryFullscreen();
     try {
       window.history.pushState({ mafWorld: true }, "");
     } catch {
@@ -277,7 +266,6 @@ export default function WorldPage() {
     // Si le joueur quitte le plein ecran, l'orientation est liberee : on previent le jeu pour remettre le bouton a jour.
     const onFs = () => {
       if (document.fullscreenElement) return;
-      setForceRotate(true);
       try {
         frameRef.current.contentWindow.postMessage({ mafWorldOrientationResult: { ok: true, locked: false, silent: true } }, window.location.origin);
       } catch { /* pas grave */ }
