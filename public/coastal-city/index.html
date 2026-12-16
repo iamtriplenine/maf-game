@@ -10969,7 +10969,7 @@ function mpWorldNotices(list) {
     if (e.data.mafWorldInit.myPseudo) setName(e.data.mafWorldInit.myPseudo);
   });
 })();
-/* MAF-WORLD-TAXI-V2 : app Taxi DANS le telephone (carte, prix, options, commande). Seule la course se joue dans le monde :
+/* MAF-WORLD-TAXI-V3 : app Taxi DANS le telephone (carte, prix, options, commande), y compris la ville tropicale (pont + ile). Seule la course se joue dans le monde :
    Porsche jaune, camera drone ou vue interieure en premiere personne. Le prix est recalcule et debite par le serveur (/api/world/wallet/taxi). */
 var mafTaxi = { active: false, pick: false, opt: 1, dist: 0, pts: null, busy: false };
 const TAXI_OPTS = [{ s: 10, name: 'Éco', m: 1 }, { s: 8, name: 'Confort', m: 1.4 }, { s: 5, name: 'Rapide', m: 2 }, { s: 3, name: 'Express', m: 3 }];
@@ -11134,9 +11134,71 @@ function taxiPhoneClose() {
   const b = r.querySelector('.mp-bar'); if (b) b.click();                  // range le telephone
 }
 
+/* --- Ville tropicale : itineraire par le pont puis les rues de l'ile (cases de grille ISL) --- */
+const taxiOnIsl = p => {
+  if (p.z < ISL.S.z - 1) return false;
+  const l = islToLocal(p.x, p.z);
+  return islInBridge(l, 6) || islSd(l.x, l.z) > -6;
+};
+var taxiNodes = null;
+function taxiCellOf(p) {
+  if (!taxiNodes) taxiNodes = new Set([...ISL.cells, ...ISL.bridge]);
+  const l = islToLocal(p.x, p.z);
+  let best = null, bd = Infinity;
+  taxiNodes.forEach(k => {
+    const [i, j] = k.split(',').map(Number), d = Math.hypot(l.x - i * ISL.T, l.z - j * ISL.T);
+    if (d < bd) { bd = d; best = [i, j]; }
+  });
+  return best;
+}
+function taxiBfs(a, b) {
+  const k = (i, j) => i + ',' + j, goal = k(b[0], b[1]), prev = new Map([[k(a[0], a[1]), null]]), q = [a];
+  for (let h = 0; h < q.length; h++) {
+    const c = q[h];
+    if (k(c[0], c[1]) === goal) break;
+    for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const n = [c[0] + di, c[1] + dj], nk = k(n[0], n[1]);
+      if (prev.has(nk) || !taxiNodes.has(nk)) continue;
+      prev.set(nk, c); q.push(n);
+    }
+  }
+  const out = [];
+  let c = prev.has(goal) ? b : null;
+  while (c) { out.push(c); c = prev.get(k(c[0], c[1])); }
+  return out.reverse();
+}
+function taxiIslRoute(a, b) {
+  const out = [{ x: a.x, z: a.z }], ca = taxiCellOf(a), cb = taxiCellOf(b);
+  taxiBfs(ca, cb).forEach(([i, j]) => { const w = islToWorld(i * ISL.T, j * ISL.T); out.push({ x: w.x, z: w.z }); });
+  out.push({ x: b.x, z: b.z });
+  return out;
+}
+var taxiPlanMain = planWorldMapRoute;
+planWorldMapRoute = function (start, end) {
+  const sI = taxiOnIsl(start), eI = taxiOnIsl(end);
+  if (!sI && !eI) return taxiPlanMain(start, end);
+  const E = { x: ISL.S.x, z: ISL.S.z };   // entree du pont, sur la plage
+  if (sI && eI) return taxiIslRoute(start, end);
+  if (eI) return taxiPlanMain(start, E).concat(taxiIslRoute(E, end).slice(1));
+  return taxiIslRoute(start, E).concat(taxiPlanMain(E, end).slice(1));
+};
+
 (function () {
   const sel = selectWorldMapDestination, clr = clearWorldMapRoute;
-  selectWorldMapDestination = function (p) { sel(p); if (mafTaxi.pick) taxiPhoneUpdate(); };
+  selectWorldMapDestination = function (p) {
+    if (taxiOnIsl(p)) {
+      const l = islToLocal(p.x, p.z);
+      if (!islandWalkable(p.x, p.z, 1.5, 3) || islPropBlocked(l.x, l.z)) {
+        ui.worldMapHint.textContent = "Choisis un lieu libre sur l'île, la route ou le pont.";
+      } else {
+        mm.destination = p; mm.routeOrigin = null;
+        ui.worldMapClear.disabled = false;
+        ui.worldMapHint.textContent = p.label ? 'Itinéraire vers ' + p.label + '.' : 'Itinéraire tracé.';
+        drawMinimap();
+      }
+    } else sel(p);
+    if (mafTaxi.pick) taxiPhoneUpdate();
+  };
   clearWorldMapRoute = function () { clr.apply(this, arguments); if (mafTaxi.pick) taxiPhoneUpdate(); };
 })();
 
