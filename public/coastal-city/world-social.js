@@ -65,6 +65,8 @@
   }
   function openChat(f) { chat = { id: f.id, name: f.name }; sig = ''; page.setAttribute('data-app', 'messages'); draw(); loadChat(); }
 
+  window.mafOpenChat = openChat;
+
   function draw() {
     const which = app();
     if (!which) return;

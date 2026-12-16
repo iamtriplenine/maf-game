@@ -815,7 +815,8 @@
 
 <script type="module" src="./world-liquid-glass.js"></script>
 <script src="./phone-skin.js?v=1" defer></script>
-<script src="./world-social.js?v=2" defer></script>
+<script src="./world-social.js?v=3" defer></script>
+<script src="./world-gestures.js?v=1" defer></script>
 <script type="module" id="mafSettingsModule">
 import LiquidGlassApple from './liquid-glass-apple.js';
 const menu=document.getElementById('menu'), sheet=document.getElementById('menuSheet'), settings=document.getElementById('btnSettings');
@@ -10889,6 +10890,7 @@ function mpWorldNotices(list) {
     if (!n || mpSeenNotices.has(n.id)) continue;
     mpSeenNotices.add(n.id);
     if (mpSeenNotices.size > 200) mpSeenNotices.delete(mpSeenNotices.values().next().value);
+    if (n.kind === 'gesture') { try { window.mafGestureNotice(n); } catch (e) { /* facultatif */ } }
     if (n.kind === 'money') {
       toast('\u{1F4B8} ' + String(n.from || 'Un joueur').slice(0, 24) + ' t\u2019a envoy\u00e9 $' + wwFmt(n.amount), 'good');
       try { wwLoad(); } catch (e) { /* solde recharge au prochain affichage */ }
@@ -11908,6 +11910,18 @@ function taxiEnd() {
     } catch (err) { done({ ok: false, reason: screen.orientation && screen.orientation.lock ? 'denied' : 'unsupported' }); }
   });
 })();
+/* MAF-WORLD-GESTURES-V1 : position a l'ecran des joueurs proches (15 m). */
+window.mafGestureBridge = { players() {
+  if (!MP.ready || !camera) return [];
+  const rect = document.getElementById('gl').getBoundingClientRect(), v = new THREE.Vector3(), out = [];
+  for (const [id, r] of MP.remotes) {
+    if (r.veh || !r.group.visible || Math.hypot(r.x - playerX(), r.z - playerZ()) > 15) continue;
+    v.set(r.x, groundY(r.x, r.z) + 1.1, r.z).project(camera);
+    if (v.z > 1 || Math.abs(v.x) > 1 || Math.abs(v.y) > 1) continue;
+    out.push({ id, x: rect.left + (v.x + 1) * rect.width / 2, y: rect.top + (1 - v.y) * rect.height / 2 });
+  }
+  return out;
+} };
 boot();
 </script>
 </body>
