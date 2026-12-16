@@ -2265,13 +2265,37 @@ async function clubLoad() {
   } finally { CLUB.loading = false; }
 }
 
+/* MAF-DISTANCE-V1 : au loin, les decors hauts (immeubles, boite de nuit, villas, ile) ne sont plus dessines.
+   Le sol et les routes restent. Les collisions et la carte ne changent pas. */
+const MAF_FAR = { next: 0, boxes: new WeakMap(), hidden: new WeakSet() };
+function mafFarTick(px, pz) {
+  const now = nowMs();
+  if (now < MAF_FAR.next || !world.group) return;
+  MAF_FAR.next = now + 400;
+  const limit = QUAL.mode === 'mini' ? 80 : [110, 150, 180][QUAL.level];   // metres, selon les graphismes
+  const roots = world.group.children.concat([ISL.group, CLUB.model, villa.model, villa2.model]);
+  for (const o of roots) {
+    if (!o || (o.isInstancedMesh && o.instanceMatrix.usage === THREE.DynamicDrawUsage)) continue;
+    let box = MAF_FAR.boxes.get(o);
+    if (!box) {
+      box = new THREE.Box3().setFromObject(o);
+      if (box.isEmpty()) continue;
+      MAF_FAR.boxes.set(o, box);
+    }
+    if (box.max.y < 2.5) continue;   // sol, routes, trottoirs
+    const d = Math.hypot(Math.max(box.min.x - px, 0, px - box.max.x), Math.max(box.min.z - pz, 0, pz - box.max.z));
+    if (o.visible && d > limit + 12) { o.visible = false; MAF_FAR.hidden.add(o); }
+    else if (MAF_FAR.hidden.has(o) && d < limit) { o.visible = true; MAF_FAR.hidden.delete(o); }
+  }
+}
+
 // chargement a l'approche + neons qui pulsent au rythme de la salle
 function clubTick(night, px, pz) {
   const c = world.club;
   if (!c) return;
   if (CLUB.model && CLUB.key !== c.x + ',' + c.z + ',' + c.rot) { scene.remove(CLUB.model); CLUB.model = null; CLUB.mats = null; }   // ville regeneree
   const d = Math.hypot(px - c.x, pz - c.z);
-  if (!CLUB.model && !CLUB.loading && d < 220 && nowMs() >= CLUB.retryAt) clubLoad();
+  if (!CLUB.model && !CLUB.loading && d < 100 && nowMs() >= CLUB.retryAt) clubLoad();
   if (!CLUB.mats || d > 130) return;
   const t = nowMs() / 1000, k = 0.7 + 0.5 * night, M = CLUB.mats;
   if (M.magenta) M.magenta.emissiveIntensity = (0.45 + 0.4 * Math.sin(t * 5)) * k + 0.15;
@@ -7736,7 +7760,7 @@ function updateEnvironment(dt) {
   const n = env.night;
   updateVillaLighting(n, px, pz);
   updateFastfoodLights(n, px, pz);
-  updateStreetLighting(n, px, pz); clubTick(n, px, pz);
+  updateStreetLighting(n, px, pz); clubTick(n, px, pz); mafFarTick(px, pz);
   for (const m of MATS.facades) m.emissiveIntensity = n * 0.95;
   for (const m of MATS.podiums) m.emissiveIntensity = n * 0.9;
   MATS.lamp.emissiveIntensity = n;
@@ -8588,7 +8612,7 @@ function frame() {
   const foodDist = Math.hypot(playerX() - FASTFOOD.x, playerZ() - FASTFOOD.z);
   if (!fastfood.model && !fastfood.loading && now >= fastfood.retryAt && foodDist < 135) loadFastFood();
   try { bbTick(now); } catch (e) { dbgFail('panneaux', e); }
-  if (fastfood.model) fastfood.model.visible = foodDist < 260;
+  if (fastfood.model) fastfood.model.visible = foodDist < 160;
   if (MP.ready && Date.now() >= energy.nextRefresh) void refreshEnergy();
   if (player.mode === 'walk' && !(mafTaxi && mafTaxi.active)) animateCharacter(simDt);
   try { applyTrafficMeshes(); applyPedMeshes(); } catch (e) { dbgFail('trafic', e); }
