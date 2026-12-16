@@ -9092,7 +9092,7 @@ function mpVoiceEncode(blob) {
 async function mpVoicePortable(blob) {
   if (blob.type.toLowerCase().includes('mp4a.40.2') || !A.ctx) return blob;
   let decoded;
-  try { decoded = await A.ctx.decodeAudioData(await blob.arrayBuffer()); }
+  try { decoded = await Promise.race([A.ctx.decodeAudioData(await blob.arrayBuffer()), new Promise((_, rj) => setTimeout(() => rj(new Error('decode timeout')), 4000))]); }
   catch (error) { return blob; } // Safari peut déjà livrer un MP4 lisible par le lecteur natif.
   const rate = WORLD_VOICE_WAV_RATE;
   const ratio = decoded.sampleRate / rate;
@@ -10969,6 +10969,30 @@ function mpWorldNotices(list) {
     if (e.data.mafWorldInit.myPseudo) setName(e.data.mafWorldInit.myPseudo);
   });
 })();
+/* MAF-AUDIO-FIX-V1 : son du jeu pendant les notes vocales.
+   - enregistrement : sons du jeu coupes (plus d'echo dans le micro) et vocal du chat global mis en pause
+   - ecoute d'un vocal : sons du jeu baisses pour qu'on l'entende
+   - apres le micro : le contexte audio est relance (Safari/iOS le laissent « suspended » ou « interrupted ») */
+const MAFAUD = { last: -1, on: true, rec: false };
+function mafAudioSync() {
+  if (!A.ctx || !A.master) return;
+  const rec = !!worldVoice.capture, g = worldChat.gAudio;
+  if (rec && !MAFAUD.rec && g && !g.paused) { try { g.pause(); } catch (e) { /* facultatif */ } }
+  MAFAUD.rec = rec;
+  if (A.on !== MAFAUD.on) { MAFAUD.on = A.on; MAFAUD.last = -1; }
+  const playing = !!worldVoice.playback || (g && !g.paused);
+  const t = !A.on || rec ? 0 : playing ? 0.12 : 0.55;
+  if (t !== MAFAUD.last) {
+    MAFAUD.last = t;
+    try { A.master.gain.setTargetAtTime(t, A.ctx.currentTime, rec || !t ? 0.03 : 0.25); } catch (e) { A.master.gain.value = t; }
+  }
+  if (!rec && !document.hidden && A.ctx.state !== 'running') A.ctx.resume().catch(() => {});
+}
+setInterval(mafAudioSync, 150);
+['pointerdown', 'keydown', 'touchend'].forEach(t => document.addEventListener(t, () => {
+  if (A.ctx && A.ctx.state !== 'running' && !worldVoice.capture) A.ctx.resume().catch(() => {});
+}, { capture: true, passive: true }));
+
 /* MAF-WORLD-TAXI-V3 : app Taxi DANS le telephone (carte, prix, options, commande), y compris la ville tropicale (pont + ile). Seule la course se joue dans le monde :
    Porsche jaune, camera drone ou vue interieure en premiere personne. Le prix est recalcule et debite par le serveur (/api/world/wallet/taxi). */
 var mafTaxi = { active: false, pick: false, opt: 1, dist: 0, pts: null, busy: false };
