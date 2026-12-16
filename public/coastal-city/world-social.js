@@ -40,7 +40,7 @@
   }
   const say = t => { const s = box.querySelector('.so-note'); if (s) s.textContent = t || ''; };
   async function act(path, body) {
-    try { const j = await call(path, body); await refresh(true); say(j.message); return true; }
+    try { if (document.activeElement) document.activeElement.blur(); const j = await call(path, body); await refresh(true); say(j.message); return true; }
     catch (e) { say(e.message); return false; }
   }
 
@@ -75,17 +75,22 @@
     const list = box.appendChild(el('div', 'so-list'));
     if (!data) { say('Chargement...'); return; }
     if (which === 'messages') {
-      data.friends.slice().sort((a, b) => b.unread - a.unread).forEach(f => list.appendChild(
+      data.friends.slice().sort((a, b) => b.unread - a.unread || !!b.last - !!a.last).slice(0, 60).forEach(f => list.appendChild(
         row(f.name, f.unread ? f.unread + ' non lu(s)' : (f.last || 'Aucun message'), f.online, [btn('msg', 'Écrire à ' + f.name, () => openChat(f))], () => openChat(f))));
       if (!data.friends.length) list.appendChild(el('p', 'so-empty', 'Ajoute un ami dans Contacts pour discuter.'));
       return;
     }
     const form = el('form', 'so-form'), input = el('input');
-    input.placeholder = 'ID client (5 chiffres)'; input.inputMode = 'numeric'; input.maxLength = 5;
+    input.placeholder = 'Pseudo ou ID'; input.maxLength = 60; input.autocomplete = 'off';
     const go = btn('add', 'Ajouter un ami', () => {});
     go.type = 'submit';
     form.append(input, go);
-    form.addEventListener('submit', e => { e.preventDefault(); if (/^\d{5}$/.test(input.value)) act('/add', { id: Number(input.value) }); else say('Entre les 5 chiffres.'); });
+    form.addEventListener('submit', e => { e.preventDefault(); const who = input.value.trim(); if (who) act('/add', { who }); else say('Entre un pseudo ou un ID.'); });
+    // La meme case filtre la liste des amis pendant la saisie.
+    input.addEventListener('input', () => {
+      const q = input.value.trim().toLowerCase();
+      for (const r of list.querySelectorAll('.so-friend')) r.style.display = r.dataset.find.includes(q) ? '' : 'none';
+    });
     list.append(form, el('div', 'so-me', data.me ? 'Ton ID : ' + data.me : ''));
     const head = t => list.appendChild(el('h4', '', t));
     if (data.requests.length) head('Demandes reçues');
@@ -96,10 +101,11 @@
     data.friends.forEach(f => {
       // Deux touchers pour retirer ou bloquer : evite les erreurs.
       const sure = (path, body, text) => { let armed = 0; return () => { if (Date.now() - armed < 3000) act(path, body); else { armed = Date.now(); say(text); } }; };
-      list.appendChild(row(f.name, f.online ? 'En ligne' : 'Hors ligne', f.online, [
+      const line = list.appendChild(row(f.name, (f.online ? 'En ligne' : 'Hors ligne') + ' - ID ' + f.id, f.online, [
         btn('msg', 'Écrire', () => openChat(f)),
         btn('del', 'Retirer', sure('/remove', { id: f.id }, 'Touche encore pour retirer ' + f.name + '.')),
         btn('block', 'Bloquer', sure('/remove', { id: f.id, block: true }, 'Touche encore pour bloquer ' + f.name + '.'))]));
+      line.classList.add('so-friend'); line.dataset.find = (f.name + ' ' + f.id).toLowerCase();
     });
     if (!data.friends.length) list.appendChild(el('p', 'so-empty', 'Pas encore d’ami.'));
     if (data.nearby.length) head('Dans la ville');
@@ -150,7 +156,8 @@
       badge('messages', data.friends.reduce((n, f) => n + f.unread, 0));
       badge('contacts', data.requests.length);
       // Ne pas effacer un champ en cours de saisie.
-      if (changed && !chat && app() && !box.contains(document.activeElement)) draw();
+      const typing = document.activeElement && document.activeElement.tagName === 'INPUT' && box.contains(document.activeElement);
+      if (changed && !chat && app() && !typing) draw();
     } catch (e) { if (app()) say(e.message); }
     busy = false;
   }
