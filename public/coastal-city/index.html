@@ -2341,17 +2341,20 @@ function clubLightsOffer(night, x, z) {
 
 /* MAF-CLUB-DOOR-V1 : porte fermee + bouton Entrer / Sortir + musique en boucle (club-music.mp3), audible seulement a l'interieur. */
 CLUB.inside = false; CLUB.audio = null; CLUB.door = null; CLUB.btn = null; CLUB.btnTimer = 0;
-function clubMusic(on) {
+function clubMusic(on) {   /* MAF-CLUB-DOOR-V2 : messages d'erreur visibles */
   try {
     if (on) {
+      if (!A.on) toast('Le son du jeu est coupe : reactive-le pour entendre la musique.', 'bad');
       if (!CLUB.audio) {
-        const a = new Audio(new URL('./club-music.mp3', document.baseURI).href);
+        const a = new Audio();
         a.loop = true; a.preload = 'auto'; a.volume = 0.85;
-        a.onerror = () => console.warn('Night club : club-music.mp3 introuvable.');
+        a.addEventListener('error', () => { CLUB.audio = null; toast('Musique introuvable : club-music.mp3 n\'est pas en ligne (attends la fin du deploiement).', 'bad'); });
+        a.src = new URL('./club-music.mp3?v=1', document.baseURI).href;
         CLUB.audio = a;
       }
       CLUB.audio.muted = !A.on;
-      const pr = CLUB.audio.play(); if (pr && pr.catch) pr.catch(() => {});
+      const pr = CLUB.audio.play();
+      if (pr && pr.catch) pr.catch(e => { if (e && e.name !== 'AbortError') toast('Lecture de la musique impossible (' + (e.name || 'erreur') + ').', 'bad'); });
     } else if (CLUB.audio) CLUB.audio.pause();
   } catch (e) { /* musique indisponible : le jeu continue */ }
 }
