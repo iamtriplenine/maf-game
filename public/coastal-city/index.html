@@ -1619,6 +1619,7 @@ async function loadVilla2() {
     water.rotation.x = -Math.PI / 2; water.position.set(-9.35, 0.03, -8.65); model.add(water);
     scene.add(model);
     await villa2LoadFloors();
+    await optimizeFastfood(model, {});
     villa2.model = model;
     villa2InitLights(model);
     addVilla2Colliders();
@@ -2388,7 +2389,8 @@ function addFastFoodColliders() {
 // - pieces fusionnees par materiau et par zone (770 appels de dessin -> quelques dizaines)
 // - ombres retirees sur les tout petits objets ; matrices figees (plus de recalcul a chaque image)
 // Tout ou rien : si la moindre etape echoue, le modele d'origine est garde tel quel.
-async function optimizeFastfood(model) {
+// MAF-DRAWCALLS-V2 : opt = fusion des decors fixes (villas, loft, lounge) sans figer le modele.
+async function optimizeFastfood(model, opt) {
   try {
     const { mergeGeometries } = await import('three/addons/utils/BufferGeometryUtils.js');
     model.updateMatrixWorld(true);
@@ -2400,10 +2402,18 @@ async function optimizeFastfood(model) {
       if (!obj.isMesh) return;
       let vis = true;
       for (let o = obj; o && o !== model; o = o.parent) if (!o.visible) { vis = false; break; }
-      if (!vis) { dropped.push(obj); return; }                      // elements deja masques (portes, decors lointains)
+      if (!vis) { if (!opt) dropped.push(obj); return; }
+      if (opt) {
+        if (obj.children.length) return;
+        for (let o = obj; o && o !== model; o = o.parent) if (opt.keep && opt.keep.includes(o)) return;
+        const at = obj.geometry.attributes;
+        if (!at.position || !(at.position.array instanceof Float32Array) || Object.values(at).some(a => a.isInterleavedBufferAttribute)) return;
+        const mt = obj.material;
+        if (mt && mt.transparent && !(mt.transmission > 0) && !glass.has(mt)) return;
+      }                      // elements deja masques (portes, decors lointains)
       const mat = obj.material, geo = obj.geometry;
       if (!mat || Array.isArray(mat) || obj.isSkinnedMesh || obj.isInstancedMesh || !geo.attributes.position ||
-          (geo.groups && geo.groups.length > 1) || (geo.morphAttributes && Object.keys(geo.morphAttributes).length)) return;
+          (!opt && geo.groups && geo.groups.length > 1) || (geo.morphAttributes && Object.keys(geo.morphAttributes).length)) return;
       if (mat.transmission > 0 && !glass.has(mat)) {
         glass.add(mat);
         mat.transmission = 0; mat.transparent = true; mat.depthWrite = false; mat.needsUpdate = true;
@@ -2441,8 +2451,7 @@ async function optimizeFastfood(model) {
       if (Math.max(size.x, size.y, size.z) < 0.5) o.castShadow = false;
     });
     model.updateMatrixWorld(true);                                  // dernier calcul, puis tout est fige
-    model.matrixAutoUpdate = false;
-    model.matrixWorldAutoUpdate = false;
+    if (!opt) { model.matrixAutoUpdate = false; model.matrixWorldAutoUpdate = false; }
     console.info('Fastfood optimise :', replaced.length, 'pieces ->', built.length, 'blocs ;', glass.size, 'verre(s) simplifie(s).');
   } catch (error) {
     console.warn('Fastfood : optimisation ignoree (modele d\'origine conserve).', error);
@@ -2603,6 +2612,7 @@ async function loadVilla() {
     villa.rocks = [model.getObjectByName('VillaRockWest'), model.getObjectByName('VillaRockSouth')].filter(Boolean);
     villa.ray = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0, -1, 0), 0, 8);
     scene.add(model);
+    await optimizeFastfood(model, { keep: villa.rocks });
     addVillaColliders();
     buildColliderHash();
     villa.model = model; // Independent of the generated city so a reset doesn't reload it.
@@ -2642,6 +2652,7 @@ async function loadLoft() {
       model.add(light);
       return [light, intensity];
     });
+    await optimizeFastfood(model, {});
     villa.model.add(model);
     // Le plancher passe au-dessus du sable : soubassement continu sous le loft.
     const support = new Geo();
@@ -2922,7 +2933,7 @@ function buildingLabelsTick() {
   if (!G || !G.userData.labels) return;
   buildingLabelsTick.n = (buildingLabelsTick.n || 0) + 1;
   if (buildingLabelsTick.n % 12) return;
-  const cx = camera.position.x, cz = camera.position.z, R2 = 95 * 95;
+  const cx = camera.position.x, cz = camera.position.z, R2 = 55 * 55;
   for (const sp of G.userData.labels) {
     const dx = sp.position.x - cx, dz = sp.position.z - cz, vis = MP.ready && MP.carsOwner === true && dx * dx + dz * dz < R2;
     if (sp.visible !== vis) sp.visible = vis;
@@ -5449,7 +5460,7 @@ function beachLoungeInit() {
   }));
   sign.position.set(L.x,gy+6.7,L.z-1);sign.scale.set(11,4.15,1);
   sign.renderOrder=13;group.add(sign);L.sign=sign;
-  L.group=group;scene.add(group);
+  L.group=group;scene.add(group);optimizeFastfood(group,{});
   const style=document.createElement('style');style.textContent=
     '#mafBeachLoungeButton{position:absolute;left:50%;bottom:calc(190px + var(--sa-bottom));'+
     'transform:translateX(-50%);z-index:24;padding:12px 17px;border-radius:22px;'+
