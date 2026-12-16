@@ -2128,11 +2128,12 @@ const CLUB_X = 6.35, CLUB_Z = 5.4, CLUB_H = 4.6, CLUB_DOOR_X = -4.2, CLUB_DOOR_W
 // repere local du club (x = largeur, z = profondeur, porte du cote +z) -> monde
 function clubToWorld(lx, lz) {
   const c = world.club, s = Math.sin(c.rot), co = Math.cos(c.rot);
+  lx *= c.sx || 1; lz *= c.sz || 1; // MAF-NIGHTCLUB-BIG
   return { x: c.x + lx * co + lz * s, z: c.z - lx * s + lz * co };
 }
 function clubCollider(lx0, lz0, lx1, lz1) {   // rotation multiple de 90 degres : la boite reste alignee sur les axes
   const a = clubToWorld(lx0, lz0), b = clubToWorld(lx1, lz1);
-  addCollider(Math.min(a.x, b.x), Math.min(a.z, b.z), Math.max(a.x, b.x), Math.max(a.z, b.z), CLUB_H, 1);
+  addCollider(Math.min(a.x, b.x), Math.min(a.z, b.z), Math.max(a.x, b.x), Math.max(a.z, b.z), CLUB_H * (world.club.sy || 1), 1);
 }
 
 function clubSign() {
@@ -2152,6 +2153,7 @@ function clubBuildShell(G) {
   grp.name = 'nightclub-shell';
   grp.position.set(c.x, CURB_H, c.z);
   grp.rotation.y = c.rot;
+  grp.scale.set(c.sx || 1, c.sy || 1, c.sz || 1);
   const wall = new THREE.MeshStandardMaterial({ color: 0x15171f, roughness: 0.86, metalness: 0.1 });
   const trim = new THREE.MeshStandardMaterial({ color: 0x0b0c11, roughness: 0.7, metalness: 0.2 });
   const mag = new THREE.MeshBasicMaterial({ color: 0xff2bd6 }), cyn = new THREE.MeshBasicMaterial({ color: 0x19e6ff });
@@ -2196,6 +2198,36 @@ function clubPick(bi, bj, mx, mz, w, d, x0, x1, z0, z1, G) {
   const dN = mz - z0, dS = z1 - mz, dW = mx - x0, dE = x1 - mx, m = Math.min(dN, dS, dW, dE);
   const rot = m === dN ? Math.PI : m === dS ? 0 : m === dW ? -Math.PI / 2 : Math.PI / 2;   // la porte regarde la rue la plus proche
   world.club = { x: mx, z: mz, rot: rot };
+  world.club.block = [x0, z0, x1, z1];
+  return true;
+}
+
+// Agrandit la boite dans l'espace libre de son bloc, une fois tous les immeubles places.
+function clubFit(G) {
+  const c = world.club;
+  if (!c) return;
+  const turned = Math.abs(Math.sin(c.rot)) > 0.5, MAX = 1.8, gap = 0.6;
+  const baseX = turned ? CLUB_Z : CLUB_X, baseZ = turned ? CLUB_X : CLUB_Z;   // demi-dimensions dans le monde
+  const [bx0, bz0, bx1, bz1] = c.block;
+  const r = [c.x - baseX, c.z - baseZ, c.x + baseX, c.z + baseZ];
+  const free = q => q[0] >= bx0 && q[1] >= bz0 && q[2] <= bx1 && q[3] <= bz1 && world.buildings.every(b =>
+    q[2] + gap <= b.x - (b.w + 0.7) / 2 || q[0] - gap >= b.x + (b.w + 0.7) / 2 ||
+    q[3] + gap <= b.z - (b.d + 0.7) / 2 || q[1] - gap >= b.z + (b.d + 0.7) / 2);
+  for (let pass = 0; pass < 200; pass++) {
+    let grew = false;
+    for (let side = 0; side < 4; side++) {
+      const q = r.slice(), axis = side % 2;
+      q[side] += side < 2 ? -0.2 : 0.2;
+      if (q[axis + 2] - q[axis] <= 2 * MAX * (axis ? baseZ : baseX) && free(q)) { r[side] = q[side]; grew = true; }
+    }
+    if (!grew) break;
+  }
+  const kx = (r[2] - r[0]) / (2 * baseX), kz = (r[3] - r[1]) / (2 * baseZ);
+  const wx = Math.min(kx, kz * 1.25), wz = Math.min(kz, kx * 1.25);       // evite de trop deformer l'interieur
+  c.x = clamp(c.x, r[0] + baseX * wx, r[2] - baseX * wx);
+  c.z = clamp(c.z, r[1] + baseZ * wz, r[3] - baseZ * wz);
+  c.sx = turned ? wz : wx; c.sz = turned ? wx : wz; c.sy = 1.2;
+  console.log('Night club agrandi : ' + (2 * CLUB_X * c.sx).toFixed(1) + ' x ' + (2 * CLUB_Z * c.sz).toFixed(1) + ' m');
   clubBuildShell(G);
   const out = clubToWorld(CLUB_DOOR_X, CLUB_Z + 3.5);
   const old = WORLD_MAP_PLACES.findIndex(p => p.club);
@@ -2213,6 +2245,7 @@ async function clubLoad() {
     const { scene: model } = await new GLTFLoader().loadAsync(new URL('./nightclub.glb', document.baseURI).href);
     model.position.set(c.x, CURB_H + 0.02, c.z);
     model.rotation.y = c.rot;
+    model.scale.set(c.sx || 1, c.sy || 1, c.sz || 1);
     const gone = [];
     model.traverse(o => { if (/entrance-door-module/.test(o.name)) gone.push(o); });   // la porte du modele est fermee : on la retire
     gone.forEach(o => o.removeFromParent());
@@ -2258,7 +2291,7 @@ function clubLightsOffer(night, x, z) {
   const k = (0.55 + 0.45 * night) * (1 - smoothstep(60, 95, d)), t = nowMs() / 1000;
   for (const L of CLUB.lights) {
     const p = clubToWorld(L.lx, L.lz);
-    lpOffer(3.4 * k * (0.65 + 0.35 * Math.sin(t * 4 + L.ph)), p.x, CURB_H + L.ly, p.z, L.color, 14, 1.4, x, z);
+    lpOffer(3.4 * k * (0.65 + 0.35 * Math.sin(t * 4 + L.ph)), p.x, CURB_H + L.ly * (c.sy || 1), p.z, L.color, 14, 1.4, x, z);
   }
 }
 
@@ -3365,6 +3398,8 @@ function generateWorld(seed) {
       addCollider(mx - (w + 0.7) / 2, mz - (d + 0.7) / 2, mx + (w + 0.7) / 2, mz + (d + 0.7) / 2, h, 1);
     }
   }
+
+  clubFit(G);
 
   // ---------- park / lot surface patches -----------------------------------
   if (parkPatches.length) {
