@@ -2428,7 +2428,7 @@ async function optimizeFastfood(model, opt) {
       if (!obj.isMesh) return;
       let vis = true;
       for (let o = obj; o && o !== model; o = o.parent) if (!o.visible) { vis = false; break; }
-      if (!vis) { if (!opt) dropped.push(obj); return; }
+      if (!vis) { if (!opt || opt.freeze) dropped.push(obj); return; }
       if (opt) {
         if (obj.children.length) return;
         for (let o = obj; o && o !== model; o = o.parent) if (opt.keep && opt.keep.includes(o)) return;
@@ -2450,9 +2450,10 @@ async function optimizeFastfood(model, opt) {
       const cast = !!obj.castShadow && Math.max(size.x, size.y, size.z) >= 0.5;
       bb.getCenter(ctr).applyMatrix4(inv);
       const attrs = Object.keys(geo.attributes).sort().map(n => n + geo.attributes[n].itemSize + (geo.attributes[n].normalized ? 'n' : '')).join(',');
-      const key = [opt && opt.one ? mafMatKey(mat) : mat.uuid, cast ? 1 : 0, obj.receiveShadow ? 1 : 0, opt && opt.one ? 0 : Math.floor(ctr.x / CELL) + ',' + Math.floor(ctr.z / CELL), opt ? '' : (geo.index ? 1 : 0) + attrs].join('|');
+      const key = [opt && opt.one && !opt.uuid ? mafMatKey(mat) : mat.uuid, opt && opt.one ? 0 : cast ? 1 : 0, obj.receiveShadow ? 1 : 0, opt && opt.one ? 0 : Math.floor(ctr.x / CELL) + ',' + Math.floor(ctr.z / CELL), opt ? '' : (geo.index ? 1 : 0) + attrs].join('|');
       let g = groups.get(key);
       if (!g) { g = { mat, cast, recv: !!obj.receiveShadow, list: [] }; groups.set(key, g); }
+      g.cast = g.cast || cast;
       g.list.push({ obj, m: rel.clone() });
     });
     const built = [], replaced = [];
@@ -2475,7 +2476,7 @@ async function optimizeFastfood(model, opt) {
       if (Math.max(size.x, size.y, size.z) < 0.5) o.castShadow = false;
     });
     model.updateMatrixWorld(true);                                  // dernier calcul, puis tout est fige
-    if (!opt) { model.matrixAutoUpdate = false; model.matrixWorldAutoUpdate = false; }
+    if (!opt || opt.freeze) { model.matrixAutoUpdate = false; model.matrixWorldAutoUpdate = false; }
     console.info('Fastfood optimise :', replaced.length, 'pieces ->', built.length, 'blocs ;', glass.size, 'verre(s) simplifie(s).');
   } catch (error) {
     console.warn('Fastfood : optimisation ignoree (modele d\'origine conserve).', error);
@@ -2528,7 +2529,7 @@ async function loadFastFood() {
     });
     console.info('Fastfood :', hiddenScenery, 'elements exterieurs masques (emprise reduite).');
     model.rotation.y = FASTFOOD.yaw; model.updateMatrixWorld(true);
-    await optimizeFastfood(model);
+    await optimizeFastfood(model, { one: true, uuid: true, freeze: true }); // MAF-DRAWCALLS-V4
     scene.add(model);
     fastfood.model = model;
     buildFastfoodLights();
@@ -6969,6 +6970,7 @@ function bikeTick() {
   BIKE.offX = offX; BIKE.offY = offY; BIKE.offZ = offZ;
   const g = BIKE.group;
   g.position.set(BIKE.x, groundY(BIKE.x, BIKE.z), BIKE.z);
+  g.children[0].visible = BIKE.riding || Math.hypot(BIKE.x - playerX(), BIKE.z - playerZ()) < 60; // velo non dessine au loin
   g.rotation.order = 'YXZ';
   g.rotation.set(0, BIKE.yaw, BIKE.riding ? BIKE.leanZ : 0);
   if (BIKE.fork && BIKE.forkQ0) BIKE.fork.quaternion.copy(BIKE.forkQ0).multiply(_rv.q1.setFromAxisAngle(_rv.a.set(0, 1, 0), BIKE.steer));
