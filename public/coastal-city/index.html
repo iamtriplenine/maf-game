@@ -814,6 +814,7 @@
 </script>
 
 <script type="module" src="./world-liquid-glass.js"></script>
+<script src="./world-social.js?v=1" defer></script>
 <script type="module" id="mafSettingsModule">
 import LiquidGlassApple from './liquid-glass-apple.js';
 const menu=document.getElementById('menu'), sheet=document.getElementById('menuSheet'), settings=document.getElementById('btnSettings');
@@ -8982,6 +8983,7 @@ const worldChat = {
 
 // V34: chaque iframe obtient une session propre, jamais réutilisée sur un autre appareil.
 const worldNativeFetch=window.fetch.bind(window);
+window.mafSocialAuth = () => ({ api: MP.api, token: MP.token, ready: MP.ready });
 let worldSessionId=null,worldSessionOpening=false,worldSessionStopped=false;
 function stopWorldSession(){
   if(worldSessionStopped)return;
