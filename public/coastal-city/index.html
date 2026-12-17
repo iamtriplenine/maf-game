@@ -2278,7 +2278,7 @@ async function clubLoad() {
     for (const n in mats) { mats[n].emissive.copy(mats[n].color); mats[n].emissiveIntensity = 0.5; }
     await optimizeFastfood(model, {});
     scene.add(model);
-    CLUB.model = model; CLUB.mats = mats; CLUB.key = c.x + ',' + c.z + ',' + c.rot;
+    clubBarDrinks(model); CLUB.model = model; CLUB.mats = mats; CLUB.key = c.x + ',' + c.z + ',' + c.rot;
   } catch (e) {
     CLUB.retryAt = nowMs() + 15000;
     console.warn('Night club : interieur indisponible.', e);
@@ -2400,7 +2400,6 @@ async function clubDjLoad() {
       m.needsUpdate = true;
     });
     grp.add(b); grp.add(d);
-    await clubDrinksAdd(grp);   // MAF-CLUB-DRINKS-V1
     const p = clubDjPos();
     grp.position.set(p.x, CURB_H + 0.02, p.z);
     grp.scale.setScalar(clubDjK());
@@ -2430,6 +2429,7 @@ function clubDjTick(px, pz) {
 // chargement a l'approche + neons qui pulsent au rythme de la salle
 function clubTick(night, px, pz) {
   clubGuard(px, pz);   // MAF-CLUB-DOOR-V1
+  clubBarTick();
   clubDjTick(px, pz);   // MAF-CLUB-DJ-V1
   clubDoorTick(px, pz);   // MAF-CLUB-HOLO-V1
   const c = world.club;
@@ -2481,6 +2481,101 @@ async function clubSync(a) {
     if (a.readyState >= 1) seek(); else a.addEventListener('loadedmetadata', seek, { once: true });
     if (!clubTimer) clubTimer = setInterval(() => { if (CLUB.inside && CLUB.audio && !document.hidden) clubSync(CLUB.audio); }, 10000);
   } catch (e) { /* horloge indisponible : la musique joue quand meme */ }
+}
+/* MAF-CLUB-BAR-V1 : boissons sur le comptoir + 4 tabourets (vue 1re ou 3e personne). Coordonnees locales de nightclub.glb. */
+const CLUB_STOOLS = [-1.8, -0.9, 0, 0.9];
+let clubSitBtn = null, clubViewBtn = null, clubThird = false, clubNear = null;
+async function clubBarDrinks(model) {
+  try {
+    const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+    const ld = new GLTFLoader(), c = world.club, sx = c.sx || 1, sy = c.sy || 1, sz = c.sz || 1;
+    const list = [['glass-of-red-wine', 0.26, -1.25], ['glass-whiskey-bottle', 0.36, -0.45], ['brown-beer-bottle', 0.33, 0.4]];
+    for (const [file, h, z] of list) {
+      const o = (await ld.loadAsync(new URL('./' + file + '.glb', document.baseURI).href)).scene, s = h / 1.9;
+      o.scale.set(s / sx, s / sy, s / sz);
+      o.position.set(-4.48, 1.09 + 0.945 * s / sy, z);
+      model.add(o);
+    }
+  } catch (e) { console.warn('Night club : boissons indisponibles.', e); }
+}
+function clubStool(i) {
+  const a = clubToWorld(-3.75, CLUB_STOOLS[i]), b = clubToWorld(-4.6, CLUB_STOOLS[i]);
+  return { club: true, x: a.x, z: a.z, y: CURB_H + 0.02 + 0.70 * (world.club.sy || 1), yaw: Math.atan2(b.x - a.x, b.z - a.z) };
+}
+function clubBarButton(bottom, onTap) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.style.cssText = 'position:fixed;z-index:55;left:50%;transform:translateX(-50%);bottom:calc(' + bottom + 'px + env(safe-area-inset-bottom,0px));padding:10px 18px;border:1px solid #ffffff55;border-radius:999px;background:#05030Fd9;color:#fff;font:700 14px system-ui;cursor:pointer;display:none';
+  b.onclick = e => { e.stopPropagation(); onTap(); };
+  document.body.appendChild(b);
+  return b;
+}
+function clubBarPose(seating) {
+  player.mesh.visible = clubThird;
+  if (seating.restore) { seating.restore(); seating.restore = null; }
+  if (!clubThird) return;
+  const s = seating.seat;
+  player.mesh.position.set(s.x, s.y, s.z);
+  player.mesh.rotation.set(0, s.yaw, 0);
+  if (MP.me && MP.me.model) {
+    if (MP.me.mixer) { MP.me.mixer.stopAllAction(); MP.me.cur = null; }
+    player.mesh.updateMatrixWorld(true);
+    const y = MP.me.model.position.y, back = mpBendForSeat({ model: MP.me.model, group: player.mesh });
+    seating.restore = () => { if (back) back(); MP.me.model.position.y = y; };
+  }
+}
+function clubSit() {
+  if (clubNear === null || player.seating || player.mode !== 'walk' || menuOpen()) return;
+  const seat = clubStool(clubNear);
+  player.seating = { club: true, seat, standing: { x: player.x, y: player.y, z: player.z, yaw: player.yaw },
+    camera: { yaw: cam.yaw, pitch: cam.pitch, recenter: cam.recenter } };
+  player.x = seat.x; player.z = seat.z; player.y = groundY(seat.x, seat.z); player.yaw = seat.yaw;
+  player.vx = player.vy = player.vz = player.speed = 0;
+  cam.yaw = seat.yaw + Math.PI; cam.pitch = -0.3; cam.walkInputYaw = null;
+  lookAccum.x = lookAccum.y = 0;
+  ui.touch.classList.add('villa-seated');
+  ui.worldStandButton.hidden = false;
+  clubThird = false; clubBarPose(player.seating);
+  MP.lastSend = -Infinity; hudDirty = true;
+}
+function clubSeatLeave(seating) {
+  if (seating.restore) seating.restore();
+  if (clubViewBtn) clubViewBtn.style.display = 'none';
+}
+function clubSeatCamera(input) {
+  const s = player.seating.seat, center = s.yaw + Math.PI;
+  cam.yaw = center + clamp(angDelta(center, cam.yaw - input.lookX), -2.02, 2.02);
+  cam.pitch = clamp(cam.pitch - input.lookY, -0.9, 0.6);
+  const cp = Math.cos(cam.pitch), fx = -Math.sin(cam.yaw), fz = -Math.cos(cam.yaw), eye = s.y + 0.78;
+  if (clubThird) cam.pos.set(s.x - fx * 1.8, eye + 0.55, s.z - fz * 1.8);
+  else cam.pos.set(s.x, eye, s.z);
+  cam.look.set(cam.pos.x + fx * cp, cam.pos.y + Math.sin(cam.pitch), cam.pos.z + fz * cp);
+  camera.position.copy(cam.pos);
+  camera.lookAt(cam.look);
+  cam.beacon.visible = false;
+  if (cam.fogBase) { scene.fog.near = cam.fogBase.n; scene.fog.far = cam.fogBase.f; cam.fogBase = null; }
+}
+function clubBarTick() {
+  if (!clubSitBtn) {
+    clubSitBtn = clubBarButton(150, clubSit);
+    clubSitBtn.textContent = 'S\u2019asseoir';
+    clubViewBtn = clubBarButton(96, () => {
+      if (!player.seating || !player.seating.club) return;
+      clubThird = !clubThird; clubBarPose(player.seating);
+    });
+  }
+  const seated = !!(player.seating && player.seating.club);
+  clubViewBtn.style.display = seated && !menuOpen() ? 'block' : 'none';
+  clubViewBtn.textContent = clubThird ? 'Vue 1re personne' : 'Vue 3e personne';
+  clubNear = null;
+  if (world.club && CLUB.inside && CLUB.model && !player.seating && player.mode === 'walk' && !menuOpen()) {
+    let best = 1.7;
+    for (let i = 0; i < 4; i++) {
+      const s = clubStool(i), d = Math.hypot(player.x - s.x, player.z - s.z);
+      if (d < best) { best = d; clubNear = i; }
+    }
+  }
+  clubSitBtn.style.display = clubNear === null ? 'none' : 'block';
 }
 function clubMusic(on) {   /* MAF-CLUB-DOOR-V2 : messages d'erreur visibles */
   try {
@@ -4421,6 +4516,7 @@ function sitOnVillaSeat(seat) {
 function leaveVillaSeat() {
   const seating = player.seating;
   if (!seating) return;
+  if (seating.club) clubSeatLeave(seating);
   player.seating = null;
   Object.assign(player, seating.standing);
   Object.assign(cam, seating.camera);
@@ -4434,6 +4530,7 @@ function leaveVillaSeat() {
 }
 
 function updateSeatedCamera(input) {
+  if (player.seating.club) { clubSeatCamera(input); return; }
   const seat = player.seating.seat;
   const center = seat.yaw + Math.PI;
   cam.yaw = center + clamp(angDelta(center, cam.yaw - input.lookX), -2.02, 2.02);
@@ -4578,6 +4675,7 @@ function stepPlayer(dt, input) {
 
 function animateCharacter(dt) {
   const g = player.mesh; if (!g || !g.visible) return;
+  if (player.seating && player.seating.club) return;
   const u = g.userData;
   g.position.set(player.x, player.y, player.z);
   g.rotation.y = player.yaw; if (rideShow()) boardPoseApply(g); else if (g.rotation.x || g.rotation.z) { g.rotation.x = 0; g.rotation.z = 0; } /*MAF-HOVERBOARD-V1*/
@@ -9489,7 +9587,7 @@ function mpSend() {
       if (j.me && j.me.skin) mpSetLocal(j.me.skin);
       mpSyncOwnStatus(j.me);
       mpApply(j.players || []);
-      if (seating && seating === player.seating && j.me && 'seat' in j.me) {
+      if (seating && !seating.club && seating === player.seating && j.me && 'seat' in j.me) {
         if (j.me.seat === seating.seat.id) {
           MP.seatRefusalCount = 0;
         } else {
