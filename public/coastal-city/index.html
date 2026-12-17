@@ -815,6 +815,7 @@
 
 <script type="module" src="./world-liquid-glass.js"></script>
 <script src="./phone-skin.js?v=1" defer></script>
+<script src="./world-drive.js?v=1" defer></script>
 <script src="./world-mood.js?v=3" defer></script>
 <script src="./world-bank.js?v=2" defer></script>
 <script src="./world-social.js?v=3" defer></script>
@@ -7357,7 +7358,9 @@ function gatherInput(dt) {
   if (keys.has('KeyD') || keys.has('ArrowRight')) mx += 1;
   if (keys.has('KeyW') || keys.has('ArrowUp')) mz += 1;
   if (keys.has('KeyS') || keys.has('ArrowDown')) mz -= 1;
-  if (touchState.stickId !== null) { mx += touchState.vx; mz += -touchState.vy; }
+  const pad = window.mafDriveAxes && window.mafDriveAxes();
+  if (pad) { mx += pad.x; mz += pad.z; }
+  else if (touchState.stickId !== null) { mx += touchState.vx; mz += -touchState.vy; }
   // gamepad (Xbox pads are common on this site)
   try {
     const pads = navigator.getGamepads ? navigator.getGamepads() : null;
@@ -12470,6 +12473,7 @@ window.mafMeet = () => ({
   club: !!(world.club && CLUB.inside),
   near: MP.ready ? [...MP.remotes].filter(([, r]) => Math.hypot(r.x - playerX(), r.z - playerZ()) < 10).map(([id]) => id).slice(0, 10) : []
 });
+window.mafDriving = () => player.mode === 'drive' && !menuOpen();
 boot();
 </script>
 </body>
