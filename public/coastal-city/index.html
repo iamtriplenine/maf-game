@@ -815,7 +815,7 @@
 
 <script type="module" src="./world-liquid-glass.js"></script>
 <script src="./phone-skin.js?v=1" defer></script>
-<script src="./world-mood.js?v=2" defer></script>
+<script src="./world-mood.js?v=3" defer></script>
 <script src="./world-bank.js?v=2" defer></script>
 <script src="./world-social.js?v=3" defer></script>
 <script src="./world-gestures.js?v=1" defer></script>
@@ -12465,6 +12465,11 @@ window.mafGestureBridge = { players() {
 } };
 window.mafBankSync = d => { wwApply(d); WW.loaded = true; wwRender(); };
 window.mafClubSeated = () => !!(player.seating && player.seating.club);
+window.mafEnergy = () => Math.floor(Math.max(0, energy.value - (Date.now() - energy.at) * (100 / 86400000)) + 0.0001);
+window.mafMeet = () => ({
+  club: !!(world.club && CLUB.inside),
+  near: MP.ready ? [...MP.remotes].filter(([, r]) => Math.hypot(r.x - playerX(), r.z - playerZ()) < 10).map(([id]) => id).slice(0, 10) : []
+});
 boot();
 </script>
 </body>

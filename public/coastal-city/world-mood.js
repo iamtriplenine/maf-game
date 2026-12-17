@@ -16,8 +16,9 @@
     '</span></span><span class="mp-lbl">Suivi</span></button>');
   const root = document.createElement('div');
   root.className = 'jo';
-  root.innerHTML = '<h3>Suivi</h3><section><header><span>Joie</span><span class="v">…</span></header><div class="g"><i></i></div></section>' +
-    '<small>La joie baisse de 10 points par heure. Commande un verre au bar de la boîte de nuit pour la remonter.</small>';
+  root.innerHTML = '<h3>Suivi</h3>' + [['joy', '😊', 'Joie'], ['social', '👥', 'Social'], ['food', '🍔', 'Faim']].map(g =>
+    '<section data-g="' + g[0] + '"><header><span>' + g[1] + ' ' + g[2] + '</span><span class="v">…</span></header><div class="g"><i></i></div></section>').join('') +
+    '<small>😊 boire au bar · 👥 rencontrer des joueurs, aller en boîte · 🍔 manger</small>';
   page.insertBefore(root, page.querySelector('.mp-homebtn'));
 
   const note = document.createElement('div');
@@ -30,8 +31,13 @@
     if (!r.ok) throw new Error(j.error || 'Service indisponible.');
     return j;
   }
-  const show = joy => { root.querySelector('.v').textContent = joy + ' / 100'; root.querySelector('.g i').style.width = joy + '%'; };
-  const load = () => call('').then(j => show(j.joy)).catch(() => {});
+  const gauge = (key, v) => {
+    const s = root.querySelector('[data-g=' + key + ']');
+    s.querySelector('.v').textContent = v + ' / 100'; s.querySelector('.g i').style.width = v + '%';
+  };
+  const show = joy => gauge('joy', joy);
+  const food = () => { if (window.mafEnergy) gauge('food', window.mafEnergy()); };
+  const load = () => { food(); call('').then(j => { show(j.joy); gauge('social', j.social); }).catch(() => {}); };
   new MutationObserver(() => { if (page.getAttribute('data-app') === 'suivi') load(); }).observe(page, { attributes: true, attributeFilter: ['data-app'] });
 
   const bar = document.body.appendChild(document.createElement('div'));
@@ -47,20 +53,26 @@
     b.type = 'button'; b.textContent = text; b.style.cssText = B;
     b.onclick = e => { e.stopPropagation(); onTap(); };
   };
-  [['beer', 'Bière', 300, 10], ['wine', 'Vin', 500, 15], ['whisky', 'Whisky', 1000, 30]].forEach(([id, name, price, joy]) =>
-    button(list, name + ' · $' + price + ' · +' + joy + ' joie', async () => {
+  [['beer', '🍺', 300, 10], ['wine', '🍷', 500, 15], ['whisky', '🥃', 1000, 30]].forEach(([id, name, price, joy]) =>
+    button(list, name + ' $' + price + '  😊 +' + joy, async () => {
       if (busy) return;
       busy = true; list.style.display = 'none';
       try {
         const j = await call('/drink', { drink: id });
         show(j.joy);
         if (window.mafBankSync) window.mafBankSync({ balance: j.balance, world_cash: j.world_cash });
-        say('Santé ! Joie ' + j.joy + ' / 100');
+        say('🥂 😊 ' + j.joy + ' / 100');
       } catch (e) { say(e.message); }
       finally { busy = false; }
     }));
-  button(bar, '\uD83C\uDF77', () => { list.style.display = list.style.display === 'none' ? 'flex' : 'none'; });
-  bar.lastChild.setAttribute('aria-label', 'Commander'); bar.lastChild.style.cssText += ';width:46px;height:46px;padding:0;border-radius:50%;font-size:18px';
+  button(bar, '🍷', () => { list.style.display = list.style.display === 'none' ? 'flex' : 'none'; });
+  bar.lastChild.setAttribute('aria-label', 'Commander');
+  bar.lastChild.style.cssText += ';width:46px;height:46px;padding:0;border-radius:50%;font-size:18px';
+  setInterval(() => { if (page.getAttribute('data-app') === 'suivi') food(); }, 2000);
+  setInterval(() => {
+    const m = !document.hidden && window.mafMeet && window.mafMeet();
+    if (m && (m.near.length || m.club)) call('/social', m).catch(() => {});
+  }, 30000);
   setInterval(() => {
     const seated = !!(window.mafClubSeated && window.mafClubSeated());
     bar.style.display = seated ? 'block' : 'none';
