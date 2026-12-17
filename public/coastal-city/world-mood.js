@@ -35,10 +35,10 @@
   new MutationObserver(() => { if (page.getAttribute('data-app') === 'suivi') load(); }).observe(page, { attributes: true, attributeFilter: ['data-app'] });
 
   const bar = document.body.appendChild(document.createElement('div'));
-  bar.style.cssText = 'position:fixed;z-index:55;right:12px;bottom:calc(270px + env(safe-area-inset-bottom,0px));display:none;flex-direction:column;align-items:flex-end;gap:6px';
+  bar.style.cssText = 'position:fixed;z-index:55;right:calc(10px + env(safe-area-inset-right,0px));top:calc(50% - 4px);width:46px;height:46px;display:none';
   const list = bar.appendChild(document.createElement('div'));
-  list.style.cssText = 'display:none;flex-direction:column;align-items:flex-end;gap:6px';
-  note.style.cssText = B + ';display:none;cursor:default';
+  list.style.cssText = 'position:absolute;right:54px;top:50%;transform:translateY(-50%);display:none;flex-direction:column;align-items:flex-end;gap:6px;white-space:nowrap';
+  note.style.cssText = B + ';display:none;position:absolute;right:54px;top:-44px;white-space:nowrap;pointer-events:none';
   bar.appendChild(note);
   let busy = false, timer = 0;
   const say = text => { note.textContent = text; note.style.display = 'block'; clearTimeout(timer); timer = setTimeout(() => { note.style.display = 'none'; }, 3000); };
@@ -59,10 +59,11 @@
       } catch (e) { say(e.message); }
       finally { busy = false; }
     }));
-  button(bar, '🍷 Commander', () => { list.style.display = list.style.display === 'none' ? 'flex' : 'none'; });
+  button(bar, '\uD83C\uDF77', () => { list.style.display = list.style.display === 'none' ? 'flex' : 'none'; });
+  bar.lastChild.setAttribute('aria-label', 'Commander'); bar.lastChild.style.cssText += ';width:46px;height:46px;padding:0;border-radius:50%;font-size:18px';
   setInterval(() => {
     const seated = !!(window.mafClubSeated && window.mafClubSeated());
-    bar.style.display = seated ? 'flex' : 'none';
+    bar.style.display = seated ? 'block' : 'none';
     if (!seated) list.style.display = 'none';
   }, 300);
 })();
