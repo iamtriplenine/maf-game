@@ -2209,6 +2209,7 @@ function clubBuildShell(G) {
   clubCollider(-X, Z - 0.3, dl, Z);
   clubCollider(dr, Z - 0.3, X, Z);
   clubCollider(dl, Z - 0.3, dr, Z);   // MAF-CLUB-DOOR-V1 : porte fermee
+  clubDjColliders();   // MAF-CLUB-DJ-V1
 }
 
 // Appelee pour chaque batiment genere : le premier grand lot du bloc sud de la place centrale est remplace.
@@ -2308,9 +2309,97 @@ function mafFarTick(px, pz) {
   }
 }
 
+/* MAF-CLUB-DJ-V1 : DJ (dj-only.glb) debout derriere la table de mixage (neon-dj-booth.glb), au fond de la boite, en mouvement continu.
+   Reglages : LX = decalage lateral (positif = a droite en regardant le fond), BACK_GAP = distance du DJ au mur du fond (m),
+   SCALE_BOOTH / SCALE_DJ = tailles, DJ_Z = recul du DJ derriere la table (m). */
+const CLUB_DJ = { LX: 0, BACK_GAP: 1.2, SCALE_BOOTH: 0.26, SCALE_DJ: 0.92, DJ_Z: -0.62 };
+CLUB.dj = null; CLUB.djLoading = false; CLUB.djRetry = 0;
+function clubDjPos() {
+  const c = world.club, sz = c.sz || 1;
+  return clubToWorld(CLUB_DJ.LX, -CLUB_Z + 0.3 + CLUB_DJ.BACK_GAP / sz);
+}
+// la table de mixage et les enceintes bloquent le passage
+function clubDjColliders() {
+  const c = world.club;
+  if (!c) return;
+  const p = clubDjPos(), s = Math.sin(c.rot), co = Math.cos(c.rot);
+  const w = (lx, lz) => ({ x: p.x + lx * co + lz * s, z: p.z - lx * s + lz * co });
+  const a = w(-2.0, -0.85), b = w(2.0, 0.5);
+  addCollider(Math.min(a.x, b.x), Math.min(a.z, b.z), Math.max(a.x, b.x), Math.max(a.z, b.z), 2.0, 1);
+}
+async function clubDjLoad() {
+  const c = world.club;
+  if (!c || CLUB.dj || CLUB.djLoading) return;
+  CLUB.djLoading = true;
+  try {
+    const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+    const ld = new GLTFLoader();
+    const url = f => new URL(f, document.baseURI).href;
+    const [booth, dj] = await Promise.all([ld.loadAsync(url('./neon-dj-booth.glb')), ld.loadAsync(url('./dj-only.glb'))]);
+    const grp = new THREE.Group(); grp.name = 'club-dj';
+    const b = booth.scene; b.scale.setScalar(CLUB_DJ.SCALE_BOOTH);
+    const d = dj.scene; d.scale.setScalar(CLUB_DJ.SCALE_DJ); d.position.set(0, 0.95 * CLUB_DJ.SCALE_DJ, CLUB_DJ.DJ_Z);
+    const u = { uT: { value: 0 } }, neon = [];
+    b.traverse(o => {
+      if (!o.isMesh) return;
+      o.castShadow = false; o.receiveShadow = false;
+      const m = o.material;
+      if (m && /^(NeonPink|Magic|Crystal)$/.test(m.name) && neon.indexOf(m) < 0) neon.push(m);
+    });
+    neon.forEach(m => { m.userData.e0 = m.emissiveIntensity || 1; });
+    d.traverse(o => {
+      if (!o.isMesh) return;
+      o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false;
+      const m = o.material;
+      m.side = THREE.DoubleSide;   // referme la fente a la taille (la table d'origine a ete retiree)
+      m.onBeforeCompile = sh => {
+        sh.uniforms.uT = u.uT;
+        sh.vertexShader = 'uniform float uT;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+          float djH = clamp((position.y + 0.95) / 1.9, 0.0, 1.0);          // 0 = pieds, 1 = tete
+          float djB = uT * 12.566;                                        // battement : 120 bpm
+          float djHead = smoothstep(0.80, 0.92, djH);
+          float djArm = smoothstep(0.10, 0.30, position.z) * (1.0 - smoothstep(0.35, 0.50, position.y));
+          float djSide = smoothstep(-0.03, 0.03, position.x);
+          transformed.y += sin(djB) * 0.018 * smoothstep(0.1, 0.5, djH);   // genoux : le corps rebondit, pieds fixes
+          transformed.x += sin(djB * 0.5) * 0.045 * djH * djH;             // balancement hanches -> tete
+          transformed.z += sin(djB) * 0.035 * djHead + sin(djB * 0.5) * 0.02 * smoothstep(0.35, 0.9, djH);   // tete qui hoche
+          transformed.x += sin(djB + djSide * 1.9) * 0.05 * djArm;         // mains : va-et-vient (scratch), alternees
+          transformed.z += sin(djB * 2.0 + djSide * 2.5) * 0.03 * djArm;
+          transformed.y += sin(djB * 2.0 + djSide * 1.9) * 0.012 * djArm;`);
+      };
+      m.customProgramCacheKey = () => 'club-dj-anim';
+      m.needsUpdate = true;
+    });
+    grp.add(b); grp.add(d);
+    const p = clubDjPos();
+    grp.position.set(p.x, CURB_H + 0.02, p.z);
+    grp.rotation.y = c.rot;
+    scene.add(grp);
+    CLUB.dj = { grp: grp, u: u, neon: neon, key: c.x + ',' + c.z + ',' + c.rot };
+  } catch (e) {
+    CLUB.djRetry = nowMs() + 15000;
+    console.warn('Night club : DJ indisponible.', e);
+  } finally { CLUB.djLoading = false; }
+}
+function clubDjTick(px, pz) {
+  const c = world.club;
+  if (CLUB.dj && (!c || CLUB.dj.key !== c.x + ',' + c.z + ',' + c.rot)) { scene.remove(CLUB.dj.grp); CLUB.dj = null; }   // ville regeneree
+  if (!c) return;
+  const d = Math.hypot(px - c.x, pz - c.z);
+  if (!CLUB.dj) { if (!CLUB.djLoading && d < 60 && nowMs() >= CLUB.djRetry) clubDjLoad(); return; }
+  const on = d < 90;
+  CLUB.dj.grp.visible = on;
+  if (!on) return;
+  const t = (nowMs() % 100000) / 1000;   // 100 s = nombre entier de battements : pas de saut au rebouclage
+  CLUB.dj.u.uT.value = t;
+  const k = 0.75 + 0.3 * Math.sin(t * 12.566);
+  for (const m of CLUB.dj.neon) m.emissiveIntensity = m.userData.e0 * k;
+}
+
 // chargement a l'approche + neons qui pulsent au rythme de la salle
 function clubTick(night, px, pz) {
   clubGuard(px, pz);   // MAF-CLUB-DOOR-V1
+  clubDjTick(px, pz);   // MAF-CLUB-DJ-V1
   const c = world.club;
   if (!c) return;
   if (CLUB.model && CLUB.key !== c.x + ',' + c.z + ',' + c.rot) { scene.remove(CLUB.model); CLUB.model = null; CLUB.mats = null; }   // ville regeneree
