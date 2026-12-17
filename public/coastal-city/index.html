@@ -2681,22 +2681,67 @@ function clubMoneyTick() {
     moneyCall().then(j => { for (const e of j.events) { moneyAdd(e); MONEY.since = Math.max(MONEY.since, e.id); } }).catch(() => {});
   }
 }
-function clubMusic(on) {   /* MAF-CLUB-DOOR-V2 : messages d'erreur visibles */
+/* MAF-CLUB-MIX-V1 : deux morceaux en alternance avec fondu, au meme instant pour tous. */
+const MIX = { fade: 6, skip: 30, decks: null, ctx: null, off: null, asking: false, timer: null };
+function mixDecks() {
+  if (MIX.decks) return;
+  try { const AC = window.AudioContext || window.webkitAudioContext; MIX.ctx = AC ? new AC() : null; } catch (e) { MIX.ctx = null; }
+  MIX.decks = ['./club-music.mp3?v=1', './club-music-2.mp3?v=202612171148'].map((src, i) => {
+    const el = new Audio(), d = { el, gain: null, failed: false };
+    el.loop = true; el.preload = 'auto';
+    el.addEventListener('error', () => { d.failed = true; toast('Musique ' + (i + 1) + ' introuvable (attends la fin du deploiement).', 'bad'); });
+    el.src = new URL(src, document.baseURI).href;
+    if (MIX.ctx) try { d.gain = MIX.ctx.createGain(); d.gain.gain.value = 0; MIX.ctx.createMediaElementSource(el).connect(d.gain).connect(MIX.ctx.destination); } catch (e) { d.gain = null; }
+    return d;
+  });
+  CLUB.audio = MIX.decks[0].el;
+}
+async function mixClock() {
+  if (MIX.off !== null || MIX.asking || !MP.token) return;
+  MIX.asking = true;
   try {
-    if (on) {
-      if (!A.on) toast('Le son du jeu est coupe : reactive-le pour entendre la musique.', 'bad');
-      if (!CLUB.audio) {
-        const a = new Audio();
-        a.loop = true; a.preload = 'auto'; a.volume = 0.85;
-        a.addEventListener('error', () => { CLUB.audio = null; toast('Musique introuvable : club-music.mp3 n\'est pas en ligne (attends la fin du deploiement).', 'bad'); });
-        a.src = new URL('./club-music.mp3?v=1', document.baseURI).href;
-        CLUB.audio = a;
-      }
-      CLUB.audio.muted = !A.on;
-      clubSync(CLUB.audio);
-      const pr = CLUB.audio.play();
-      if (pr && pr.catch) pr.catch(e => { if (e && e.name === 'NotAllowedError') toast('Touche l\'ecran pour lancer la musique.', 'bad'); else if (e && e.name !== 'AbortError') toast('Lecture de la musique impossible (' + (e.name || 'erreur') + ').', 'bad'); });
-    } else if (CLUB.audio) CLUB.audio.pause();
+    const t0 = Date.now(), r = await fetch(MP.api + '/api/world/club/clock', { cache: 'no-store', headers: { Authorization: 'Bearer ' + MP.token } }), j = await r.json();
+    if (r.ok && j.now) MIX.off = j.now - (t0 + Date.now()) / 2;
+  } catch (e) { /* nouvel essai au prochain passage */ }
+  finally { MIX.asking = false; }
+}
+function mixSet(deck, level, want) {
+  const el = deck.el, v = A.on ? level * 0.85 : 0;
+  if (deck.gain) deck.gain.gain.setTargetAtTime(v, MIX.ctx.currentTime, 0.12); else el.volume = v;
+  el.muted = !A.on || level === 0;
+  if (level > 0 && el.readyState >= 1 && !el.seeking && Math.abs(el.currentTime - want) > 0.7) el.currentTime = want;
+}
+function mixTick() {
+  if (!CLUB.inside || !MIX.decks || document.hidden) return;
+  mixClock();
+  const [a, b] = MIX.decks, X = MIX.fade, now = (Date.now() + (MIX.off || 0)) / 1000;
+  const L1 = a.el.duration, L2 = b.el.duration - MIX.skip;
+  if (!(L1 > 0) || !isFinite(L1)) return;
+  if (b.failed || !(L2 > 2 * X) || !isFinite(L2)) { mixSet(a, 1, now % L1); mixSet(b, 0, 0); return; }
+  const C = L1 + L2 - 2 * X, t = now % C, start = L1 - X;
+  let g1 = 0, g2 = 0, p2 = MIX.skip;
+  if (t < X) { const u = t / X * Math.PI / 2; g1 = Math.sin(u); g2 = Math.cos(u); p2 = MIX.skip + t + C - start; }
+  else if (t < start) g1 = 1;
+  else if (t < L1) { const u = (t - start) / X * Math.PI / 2; g1 = Math.cos(u); g2 = Math.sin(u); p2 = MIX.skip + t - start; }
+  else { g2 = 1; p2 = MIX.skip + t - start; }
+  mixSet(a, g1, t);
+  mixSet(b, g2, p2);
+}
+function clubMusic(on) {
+  try {
+    if (!on) {
+      clearInterval(MIX.timer); MIX.timer = null;
+      if (MIX.decks) MIX.decks.forEach(d => d.el.pause());
+      return;
+    }
+    if (!A.on) toast('Le son du jeu est coupe : reactive-le pour entendre la musique.', 'bad');
+    mixDecks();
+    if (MIX.ctx) MIX.ctx.resume().catch(() => {});
+    MIX.decks.forEach(d => {
+      const pr = d.el.play();
+      if (pr && pr.catch) pr.catch(e => { if (e && e.name === 'NotAllowedError') toast('Touche l\'ecran pour lancer la musique.', 'bad'); });
+    });
+    if (!MIX.timer) MIX.timer = setInterval(mixTick, 200);
   } catch (e) { /* musique indisponible : le jeu continue */ }
 }
 function clubBtnHide() {
