@@ -2462,6 +2462,26 @@ function clubLightsOffer(night, x, z) {
 
 /* MAF-CLUB-DOOR-V1 : porte fermee + bouton Entrer / Sortir + musique en boucle (club-music.mp3), audible seulement a l'interieur. */
 CLUB.inside = false; CLUB.audio = null; CLUB.door = null; CLUB.btn = null; CLUB.btnTimer = 0;
+let clubOffset = null, clubTimer = null;   /* MAF-CLUB-SYNC-V1 : meme instant de la musique pour tous */
+async function clubSync(a) {
+  try {
+    if (clubOffset === null) {
+      const t0 = Date.now();
+      const r = await fetch(MP.api + '/api/world/club/clock', { cache: 'no-store', headers: MP.token ? { Authorization: 'Bearer ' + MP.token } : {} });
+      const j = await r.json(), t1 = Date.now();
+      if (!r.ok || !j.now) return;
+      clubOffset = j.now - (t0 + t1) / 2;
+    }
+    const seek = () => {
+      const d = a.duration;
+      if (!(d > 0) || !isFinite(d)) return;
+      const want = ((Date.now() + clubOffset) / 1000) % d, gap = Math.abs(a.currentTime - want);
+      if (Math.min(gap, d - gap) > 0.7) a.currentTime = want;
+    };
+    if (a.readyState >= 1) seek(); else a.addEventListener('loadedmetadata', seek, { once: true });
+    if (!clubTimer) clubTimer = setInterval(() => { if (CLUB.inside && CLUB.audio && !document.hidden) clubSync(CLUB.audio); }, 10000);
+  } catch (e) { /* horloge indisponible : la musique joue quand meme */ }
+}
 function clubMusic(on) {   /* MAF-CLUB-DOOR-V2 : messages d'erreur visibles */
   try {
     if (on) {
@@ -2474,6 +2494,7 @@ function clubMusic(on) {   /* MAF-CLUB-DOOR-V2 : messages d'erreur visibles */
         CLUB.audio = a;
       }
       CLUB.audio.muted = !A.on;
+      clubSync(CLUB.audio);
       const pr = CLUB.audio.play();
       if (pr && pr.catch) pr.catch(e => { if (e && e.name !== 'AbortError') toast('Lecture de la musique impossible (' + (e.name || 'erreur') + ').', 'bad'); });
     } else if (CLUB.audio) CLUB.audio.pause();
