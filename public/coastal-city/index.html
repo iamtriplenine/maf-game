@@ -2314,9 +2314,14 @@ function mafFarTick(px, pz) {
    SCALE_BOOTH / SCALE_DJ = tailles, DJ_Z = recul du DJ derriere la table (m). */
 const CLUB_DJ = { LX: 0, BACK_GAP: 1.2, SCALE_BOOTH: 0.26, SCALE_DJ: 0.92, DJ_Z: -0.62 };
 CLUB.dj = null; CLUB.djLoading = false; CLUB.djRetry = 0;
+/* MAF-CLUB-DJ-V2 : le DJ et sa table suivent l'agrandissement de la boite (jusqu'a 1.8x), minimum x1.6 */
+function clubDjK() {
+  const c = world.club;
+  return Math.max(1.6, Math.min(2.1, (((c && c.sx) || 1) + ((c && c.sz) || 1)) / 2 * 1.1));
+}
 function clubDjPos() {
   const c = world.club, sz = c.sz || 1;
-  return clubToWorld(CLUB_DJ.LX, -CLUB_Z + 0.3 + CLUB_DJ.BACK_GAP / sz);
+  return clubToWorld(CLUB_DJ.LX, -CLUB_Z + 0.3 + CLUB_DJ.BACK_GAP * clubDjK() / sz);
 }
 // la table de mixage et les enceintes bloquent le passage
 function clubDjColliders() {
@@ -2324,7 +2329,8 @@ function clubDjColliders() {
   if (!c) return;
   const p = clubDjPos(), s = Math.sin(c.rot), co = Math.cos(c.rot);
   const w = (lx, lz) => ({ x: p.x + lx * co + lz * s, z: p.z - lx * s + lz * co });
-  const a = w(-2.0, -0.85), b = w(2.0, 0.5);
+  const k = clubDjK();
+  const a = w(-2.0 * k, -0.85 * k), b = w(2.0 * k, 0.5 * k);
   addCollider(Math.min(a.x, b.x), Math.min(a.z, b.z), Math.max(a.x, b.x), Math.max(a.z, b.z), 2.0, 1);
 }
 async function clubDjLoad() {
@@ -2373,6 +2379,7 @@ async function clubDjLoad() {
     grp.add(b); grp.add(d);
     const p = clubDjPos();
     grp.position.set(p.x, CURB_H + 0.02, p.z);
+    grp.scale.setScalar(clubDjK());
     grp.rotation.y = c.rot;
     scene.add(grp);
     CLUB.dj = { grp: grp, u: u, neon: neon, key: c.x + ',' + c.z + ',' + c.rot };
@@ -2400,6 +2407,7 @@ function clubDjTick(px, pz) {
 function clubTick(night, px, pz) {
   clubGuard(px, pz);   // MAF-CLUB-DOOR-V1
   clubDjTick(px, pz);   // MAF-CLUB-DJ-V1
+  clubDoorTick(px, pz);   // MAF-CLUB-HOLO-V1
   const c = world.club;
   if (!c) return;
   if (CLUB.model && CLUB.key !== c.x + ',' + c.z + ',' + c.rot) { scene.remove(CLUB.model); CLUB.model = null; CLUB.mats = null; }   // ville regeneree
@@ -2451,7 +2459,7 @@ function clubBtnHide() {
   clearTimeout(CLUB.btnTimer);
   if (CLUB.btn) CLUB.btn.style.display = 'none';
 }
-function clubBtnShow() {
+function clubBtnShow(auto) {
   if (!CLUB.btn) {
     const b = document.createElement('button');
     b.type = 'button'; b.id = 'clubDoorButton';
@@ -2467,11 +2475,14 @@ function clubBtnShow() {
     ? '<path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><path d="M10 17l5-5-5-5"/><path d="M15 12H3"/>'
     : '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/>';
   CLUB.btn.innerHTML = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ff2bd6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
-    ico + '</svg><span>' + (into ? 'Entrer' : 'Sortir') + '</span>';
+    ico + '</svg><span>' + (into ? 'Entrer' : 'Sortir') + '</span>' + clubKbd();
   CLUB.btn.style.display = 'flex';
-  try { document.exitPointerLock(); } catch (e) {}
+  CLUB.btnAuto = !!auto; CLUB.btnInside = CLUB.inside;
   clearTimeout(CLUB.btnTimer);
-  CLUB.btnTimer = setTimeout(clubBtnHide, 8000);
+  if (!auto) {   // clic sur la porte : souris liberee + masquage auto ; sur le cercle : bouton fixe
+    try { document.exitPointerLock(); } catch (e) {}
+    CLUB.btnTimer = setTimeout(clubBtnHide, 8000);
+  }
 }
 // appui sur la porte (clic souris, ou toucher) : affiche le bouton
 function clubClickDoor(cx, cy) {
@@ -2496,9 +2507,85 @@ function clubGo(toInside) {
   player.yaw = Math.atan2(-(q.x - p.x), -(q.z - p.z));
   cam.yaw = player.yaw + Math.PI; cam.pos.set(p.x, 8, p.z + 8);
   CLUB.inside = toInside;
+  CLUB.armed = false;   // le bouton ne reapparait qu'apres s'etre eloigne du cercle
   clubMusic(toInside);
   clubBtnHide();
 }
+/* MAF-CLUB-HOLO-V1 : hologramme + bouton fixe a l'entree et a la sortie, touche E, bouton qui apparait des qu'on est sur le cercle. */
+CLUB.armed = true; CLUB.holo = null; CLUB.btnAuto = false; CLUB.btnInside = false;
+function clubDoorSpots() {   // [dehors, dedans] en coordonnees monde (la ou on arrive apres Entrer / Sortir)
+  return [clubToWorld(CLUB_DOOR_X, CLUB_Z + 2.4), clubToWorld(CLUB_DOOR_X, CLUB_Z - 2.6)];
+}
+function clubKbd() {
+  if (window.matchMedia && matchMedia('(pointer: coarse)').matches) return '';
+  return '<span style="margin-left:4px;padding:2px 8px;border:1px solid #ff2bd6;border-radius:6px;font-size:12px;color:#ff2bd6">E</span>';
+}
+function clubKeyE() {
+  if (CLUB.btn && CLUB.btn.style.display !== 'none' && player.mode === 'walk' && !menuOpen()) { clubGo(!CLUB.inside); return true; }
+  return false;
+}
+function clubHoloLabel(txt, dir) {
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 192;
+  const g = cv.getContext('2d');
+  g.fillStyle = 'rgba(5,3,15,0.8)'; g.strokeStyle = '#ff2bd6'; g.lineWidth = 6;
+  g.beginPath();
+  if (g.roundRect) g.roundRect(6, 6, 500, 180, 36); else g.rect(6, 6, 500, 180);
+  g.fill(); g.stroke();
+  g.fillStyle = '#ffffff'; g.font = '700 80px "Segoe UI", system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(txt, 316, 100);
+  g.strokeStyle = '#ff2bd6'; g.lineWidth = 9; g.lineCap = 'round'; g.lineJoin = 'round';
+  g.beginPath(); g.moveTo(84, 46); g.lineTo(50, 46); g.lineTo(50, 150); g.lineTo(84, 150); g.stroke();   // cadre de porte
+  const x0 = dir > 0 ? 62 : 132, x1 = dir > 0 ? 132 : 62;                                              // fleche vers la porte / vers la sortie
+  g.beginPath(); g.moveTo(x0, 98); g.lineTo(x1, 98); g.moveTo(x1 - dir * 24, 74); g.lineTo(x1, 98); g.lineTo(x1 - dir * 24, 122); g.stroke();
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false }));
+  sp.scale.set(2.8, 1.05, 1);
+  return sp;
+}
+function clubHoloMake(txt, dir) {
+  const g = new THREE.Group();
+  const mat = o => new THREE.MeshBasicMaterial({ color: 0xff2bd6, transparent: true, opacity: o, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false });
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.85, 1.0, 48), mat(0.9)); ring.rotation.x = -Math.PI / 2;
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(0.85, 48), mat(0.18)); disc.rotation.x = -Math.PI / 2; disc.position.y = 0.01;
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.95, 2.4, 32, 1, true), mat(0.12)); beam.position.y = 1.2;
+  const sp = clubHoloLabel(txt, dir); sp.position.y = 3.2;
+  g.add(ring, disc, beam, sp);
+  g.userData = { ring: ring, disc: disc, beam: beam, sp: sp };
+  return g;
+}
+function clubHoloEnsure(c) {
+  const key = c.x + ',' + c.z + ',' + c.rot;
+  if (CLUB.holo && CLUB.holo.key === key) return CLUB.holo;
+  if (CLUB.holo) { scene.remove(CLUB.holo.out); scene.remove(CLUB.holo.inn); }
+  const sp = clubDoorSpots();
+  const out = clubHoloMake('ENTRER', 1), inn = clubHoloMake('SORTIR', -1);
+  const put = (g, p) => g.position.set(p.x, Math.max(groundY(p.x, p.z), CURB_H) + 0.05, p.z);
+  put(out, sp[0]); put(inn, sp[1]);
+  scene.add(out); scene.add(inn);
+  CLUB.holo = { key: key, out: out, inn: inn };
+  return CLUB.holo;
+}
+function clubDoorTick(px, pz) {
+  const c = world.club;
+  if (!c) { if (CLUB.holo) { scene.remove(CLUB.holo.out); scene.remove(CLUB.holo.inn); CLUB.holo = null; } return; }
+  if (Math.hypot(px - c.x, pz - c.z) > 70) { if (CLUB.holo) { CLUB.holo.out.visible = false; CLUB.holo.inn.visible = false; } return; }
+  const h = clubHoloEnsure(c);
+  h.out.visible = !CLUB.inside; h.inn.visible = CLUB.inside;
+  const t = nowMs() / 1000, u = (CLUB.inside ? h.inn : h.out).userData;
+  u.ring.scale.setScalar(1 + 0.06 * Math.sin(t * 3));
+  u.disc.material.opacity = 0.14 + 0.08 * Math.sin(t * 3);
+  u.beam.material.opacity = 0.10 + 0.05 * Math.sin(t * 3 + 1);
+  u.sp.position.y = 3.2 + 0.12 * Math.sin(t * 2);
+  // bouton fixe des qu'on est sur le cercle (il disparait quand on s'eloigne)
+  const sp = clubDoorSpots(), p = CLUB.inside ? sp[1] : sp[0];
+  const dist = Math.hypot(px - p.x, pz - p.z);
+  if (dist > 3.0) CLUB.armed = true;
+  const walking = player.mode === 'walk' && !player.seating && !menuOpen();
+  const shown = CLUB.btn && CLUB.btn.style.display !== 'none';
+  if (walking && CLUB.armed && dist < 2.2) { if (!shown || CLUB.btnInside !== CLUB.inside) clubBtnShow(true); }
+  else if (shown && CLUB.btnAuto) clubBtnHide();
+}
+
 // securite : bouton masque si on s'eloigne ; musique coupee si on quitte la boite autrement (respawn, ville regeneree)
 function clubGuard(px, pz) {
   const c = world.club;
@@ -6815,7 +6902,7 @@ function bindInput() {
     audioResume();
     if (k === 'Escape') { toggleMenu(); }
     if (menuOpen()) return;
-    if (k === 'KeyE' && !tryEatAtFastFood()) tryEnterExit();
+    if (k === 'KeyE' && !clubKeyE() && !tryEatAtFastFood()) tryEnterExit();   // MAF-CLUB-HOLO-V1
     if (k === 'KeyF' && player.mode === 'drive') tryEnterExit();
     if (k === 'KeyM') startMission();
     if (k === 'KeyC') cycleCam();
