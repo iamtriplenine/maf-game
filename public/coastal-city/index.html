@@ -2429,7 +2429,6 @@ function clubDjTick(px, pz) {
 // chargement a l'approche + neons qui pulsent au rythme de la salle
 function clubTick(night, px, pz) {
   clubGuard(px, pz);   // MAF-CLUB-DOOR-V1
-  clubMoneyTick();
   clubBarTick();
   clubDjTick(px, pz);   // MAF-CLUB-DJ-V1
   clubDoorTick(px, pz);   // MAF-CLUB-HOLO-V1
@@ -2577,107 +2576,6 @@ function clubBarTick() {
     }
   }
   clubSitBtn.style.display = clubNear === null ? 'none' : 'block';
-}
-/* MAF-CLUB-MONEY-V1 : billets jetes dans la boite, chute en feuille, non ramassables. */
-const MONEY = { MAX: 240, bills: [], next: 0, meshes: null, loading: false, since: 0, polled: 0, seen: new Set(), ui: null, btn: null, list: null, busy: false };
-async function moneyLoad() {
-  if (MONEY.meshes || MONEY.loading) return;
-  MONEY.loading = true;
-  try {
-    const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
-    const g = await new GLTFLoader().loadAsync(new URL('./banknote.glb', document.baseURI).href), meshes = [];
-    g.scene.updateMatrixWorld(true);
-    g.scene.traverse(o => {
-      if (!o.isMesh) return;
-      const m = o.material.clone(); m.side = THREE.DoubleSide;
-      const im = new THREE.InstancedMesh(o.geometry.clone().applyMatrix4(o.matrixWorld), m, MONEY.MAX);
-      im.count = 0; im.frustumCulled = false; scene.add(im); meshes.push(im);
-    });
-    MONEY.meshes = meshes;
-  } catch (e) { console.warn('Billets indisponibles.', e); }
-  finally { MONEY.loading = false; }
-}
-async function moneyCall(body) {
-  const r = await fetch(MP.api + '/api/world/throw' + (body ? '' : '?since=' + MONEY.since), { method: body ? 'POST' : 'GET', cache: 'no-store',
-    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + MP.token }, body: body ? JSON.stringify(body) : undefined });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || 'Service indisponible.');
-  return j;
-}
-function moneyAdd(e) {
-  if (!MONEY.meshes || MONEY.seen.has(e.id)) return;
-  MONEY.seen.add(e.id);
-  const c = world.club, a = clubToWorld(-5.9, -4.9), b = clubToWorld(5.9, 4.9);
-  let seed = e.id % 233280;
-  const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
-  for (let i = 0; i < Math.min(50, e.amount / 100); i++) {
-    const angle = rnd() * 6.283, dist = 0.3 + rnd() * 1.8;
-    MONEY.bills[MONEY.next++ % MONEY.MAX] = {
-      x: clamp(e.x + Math.cos(angle) * dist, Math.min(a.x, b.x), Math.max(a.x, b.x)),
-      z: clamp(e.z + Math.sin(angle) * dist, Math.min(a.z, b.z), Math.max(a.z, b.z)),
-      x0: e.x, z0: e.z, floor: CURB_H + 0.09 + rnd() * 0.02, top: CURB_H + 2.4 + rnd() * 0.9,
-      t0: nowMs() - e.age + i * 45, dur: 2600 + rnd() * 1800, ph: rnd() * 6.283, yaw: rnd() * 6.283, key: c.x, done: false
-    };
-  }
-}
-function moneyAnimate() {
-  if (!MONEY.meshes) return;
-  const d = new THREE.Object3D(), n = Math.min(MONEY.next, MONEY.MAX);
-  let dirty = false;
-  for (let i = 0; i < n; i++) {
-    const b = MONEY.bills[i];
-    if (b.done) continue;
-    const k = clamp((nowMs() - b.t0) / b.dur, 0, 1), sway = Math.sin(k * 14 + b.ph) * (1 - k), open = Math.min(1, k * 3);
-    d.position.set(b.x0 + (b.x - b.x0) * open + sway * 0.35, b.floor + (b.top - b.floor) * (1 - k), b.z0 + (b.z - b.z0) * open + Math.cos(k * 11 + b.ph) * (1 - k) * 0.25);
-    d.rotation.set(sway * 1.3, b.yaw + (1 - k) * 4, Math.cos(k * 14 + b.ph) * (1 - k));
-    d.scale.setScalar(nowMs() < b.t0 ? 0 : 1.8);
-    d.updateMatrix();
-    for (const m of MONEY.meshes) m.setMatrixAt(i, d.matrix);
-    if (k >= 1) b.done = true;
-    dirty = true;
-  }
-  if (!dirty) return;
-  for (const m of MONEY.meshes) { m.count = n; m.instanceMatrix.needsUpdate = true; }
-}
-async function moneyThrow(amount) {
-  if (MONEY.busy) return;
-  MONEY.busy = true; MONEY.list.style.display = 'none';
-  try {
-    const j = await moneyCall({ amount });
-    moneyAdd(j.event);
-    if (window.mafBankSync) window.mafBankSync({ balance: j.balance, world_cash: j.world_cash });
-  } catch (e) { toast(e.message, 'bad'); }
-  finally { MONEY.busy = false; }
-}
-function moneyUi() {
-  const css = 'border:1px solid #ffffff55;border-radius:999px;padding:9px 14px;background:#05030Fd9;color:#fff;font:700 13px system-ui;cursor:pointer';
-  const make = (parent, text, onTap) => {
-    const b = document.createElement('button');
-    b.type = 'button'; b.textContent = text; b.style.cssText = css;
-    b.onclick = e => { e.stopPropagation(); onTap(); };
-    parent.appendChild(b); return b;
-  };
-  MONEY.ui = document.createElement('div');
-  MONEY.ui.style.cssText = 'position:fixed;z-index:55;right:12px;bottom:calc(210px + env(safe-area-inset-bottom,0px));display:none;flex-direction:column;align-items:flex-end;gap:6px';
-  MONEY.list = document.createElement('div');
-  MONEY.list.style.cssText = 'display:none;flex-direction:column;gap:6px;align-items:flex-end';
-  MONEY.ui.appendChild(MONEY.list);
-  for (const v of [5000, 1000, 500, 100]) make(MONEY.list, '$' + v + ' (' + v / 100 + (v > 100 ? ' billets)' : ' billet)'), () => moneyThrow(v));
-  make(MONEY.ui, '\uD83D\uDCB8 Jeter', () => { MONEY.list.style.display = MONEY.list.style.display === 'none' ? 'flex' : 'none'; });
-  document.body.appendChild(MONEY.ui);
-}
-function clubMoneyTick() {
-  if (!MONEY.ui) moneyUi();
-  const inside = !!(world.club && CLUB.inside);
-  MONEY.ui.style.display = inside && !menuOpen() && MP.token ? 'flex' : 'none';
-  if (MONEY.meshes) for (const m of MONEY.meshes) m.visible = inside;
-  if (!inside) return;
-  moneyLoad();
-  moneyAnimate();
-  if (MONEY.meshes && MP.token && nowMs() - MONEY.polled > 2000) {
-    MONEY.polled = nowMs();
-    moneyCall().then(j => { for (const e of j.events) { moneyAdd(e); MONEY.since = Math.max(MONEY.since, e.id); } }).catch(() => {});
-  }
 }
 function clubMusic(on) {   /* MAF-CLUB-DOOR-V2 : messages d'erreur visibles */
   try {
