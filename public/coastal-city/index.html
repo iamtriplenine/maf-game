@@ -2693,7 +2693,7 @@ function clubMusic(on) {   /* MAF-CLUB-DOOR-V2 : messages d'erreur visibles */
       CLUB.audio.muted = !A.on;
       clubSync(CLUB.audio);
       const pr = CLUB.audio.play();
-      if (pr && pr.catch) pr.catch(e => { if (e && e.name !== 'AbortError') toast('Lecture de la musique impossible (' + (e.name || 'erreur') + ').', 'bad'); });
+      if (pr && pr.catch) pr.catch(e => { if (e && e.name === 'NotAllowedError') toast('Touche l\'ecran pour lancer la musique.', 'bad'); else if (e && e.name !== 'AbortError') toast('Lecture de la musique impossible (' + (e.name || 'erreur') + ').', 'bad'); });
     } else if (CLUB.audio) CLUB.audio.pause();
   } catch (e) { /* musique indisponible : le jeu continue */ }
 }
@@ -2829,7 +2829,22 @@ function clubDoorTick(px, pz) {
 }
 
 // securite : bouton masque si on s'eloigne ; musique coupee si on quitte la boite autrement (respawn, ville regeneree)
+/* MAF-CLUB-RESUME-V1 : joueur deja dans la boite au chargement (jeu quitte a l'interieur) : sortie, sieges et musique reactives. */
+function clubResume(px, pz) {
+  const c = world.club;
+  if (!c || CLUB.inside || !MP.token || player.mode !== 'walk') return;
+  const s = Math.sin(c.rot), co = Math.cos(c.rot), dx = px - c.x, dz = pz - c.z;
+  const lx = (dx * co - dz * s) / (c.sx || 1), lz = (dx * s + dz * co) / (c.sz || 1);
+  if (Math.abs(lx) > CLUB_X - 0.2 || Math.abs(lz) > CLUB_Z - 0.2) return;
+  CLUB.inside = true; CLUB.armed = true;
+  clubMusic(true);
+}
+/* le navigateur bloque le son avant un premier toucher : on relance la musique a ce moment */
+for (const type of ['pointerdown', 'pointerup', 'keydown']) {
+  document.addEventListener(type, () => { if (CLUB.inside && CLUB.audio && CLUB.audio.paused) clubMusic(true); }, true);
+}
 function clubGuard(px, pz) {
+  clubResume(px, pz);
   const c = world.club;
   if (CLUB.btn && CLUB.btn.style.display !== 'none') {
     if (!c || player.mode !== 'walk') clubBtnHide();
