@@ -1637,6 +1637,7 @@ async function loadVilla2() {
     const water = new THREE.Mesh(new THREE.PlaneGeometry(8.9, 8.07),
       new THREE.MeshStandardMaterial({ color: 0x2ec4e6, transparent: true, opacity: 0.72, roughness: 0.08, metalness: 0.1, depthWrite: false }));
     water.rotation.x = -Math.PI / 2; water.position.set(-9.35, 0.03, -8.65); model.add(water);
+    mafWaterTextures().then(w => { if (!w) return; const nm = w.nor.clone(); nm.repeat.set(1.5, 1.5); nm.needsUpdate = true; water.material.normalMap = nm; water.material.normalScale.set(0.6, 0.6); water.material.needsUpdate = true; });
     scene.add(model);
     await villa2LoadFloors();
     await optimizeFastfood(model, {});
@@ -4302,6 +4303,20 @@ function buildSky() {
   return m;
 }
 
+/* MAF-WATER-TEX-V1 : textures d'eau (albedo + normale, WebP) pour l'ocean et la piscine de la villa 2. */
+let mafWaterP = null;
+function mafWaterTextures() {
+  if (mafWaterP) return mafWaterP;
+  const ld = new THREE.TextureLoader();
+  const get = (f, srgb) => new Promise((ok, ko) => ld.load(new URL('./water/' + f, document.baseURI).href, t => {
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4;
+    if (srgb && THREE.SRGBColorSpace) t.colorSpace = THREE.SRGBColorSpace;
+    ok(t);
+  }, undefined, ko));
+  mafWaterP = Promise.all([get('ocean-albedo.webp', true), get('ocean-normal.webp', false)])
+    .then(a => ({ alb: a[0], nor: a[1] })).catch(e => { mafWaterP = null; dbgFail('water-tex', e); return null; });
+  return mafWaterP;
+}
 function buildOcean() {
   const geo = new THREE.PlaneGeometry(3000, 1900, 1, 1);
   geo.rotateX(-Math.PI / 2);
@@ -4310,7 +4325,7 @@ function buildOcean() {
     uniforms: Object.assign({
       uTime: { value: 0 }, uSun: { value: new THREE.Vector3(0, 1, 0) },
       uDeep: { value: new THREE.Color(0x0b4e6b) }, uShal: { value: new THREE.Color(0x2f9fb0) },
-      uSunCol: { value: new THREE.Color(0xfff0cc) }, uNight: { value: 0 }, uShore: { value: SHORE_Z }
+      uSunCol: { value: new THREE.Color(0xfff0cc) }, uNight: { value: 0 }, uShore: { value: SHORE_Z }, uAlb: { value: null }, uNor: { value: null }, uTex: { value: 0 }
     }, THREE.UniformsLib.fog),
     vertexShader: [
       '#include <fog_pars_vertex>',
@@ -4325,17 +4340,25 @@ function buildOcean() {
     ].join('\n'),
     fragmentShader: [
       '#include <fog_pars_fragment>',
-      'varying vec3 vW; uniform float uTime,uNight,uShore; uniform vec3 uSun,uDeep,uShal,uSunCol;',
+      'varying vec3 vW; uniform float uTime,uNight,uShore,uTex; uniform vec3 uSun,uDeep,uShal,uSunCol; uniform sampler2D uAlb,uNor;',
       'void main(){',
       '  vec2 p = vW.xz;',
       '  float w1 = sin(p.x*0.09 + uTime*1.15) + sin(p.y*0.13 - uTime*0.9);',
       '  float w2 = sin((p.x+p.y)*0.055 + uTime*0.65) + sin((p.x-p.y)*0.041 - uTime*0.5);',
       '  float wav = (w1*0.55 + w2*0.45);',
       '  vec3 n = normalize(vec3(wav*0.10, 1.0, wav*0.085));',
+      '  float dist = length(cameraPosition - vW);',
+      '  float nk = uTex * (1.0 - smoothstep(140.0, 700.0, dist));',
+      '  vec2 ua = p*0.043 + vec2(uTime*0.020, uTime*0.012);',
+      '  vec2 ub = vec2(p.y, -p.x)*0.097 + vec2(-uTime*0.015, uTime*0.026);',
+      '  vec2 ta = texture2D(uNor, ua).rg*2.0-1.0, tb = texture2D(uNor, ub).rg*2.0-1.0;',
+      '  n = normalize(n + vec3(ta.x+tb.x, 0.0, ta.y+tb.y)*0.8*nk);',
       '  vec3 vd = normalize(cameraPosition - vW);',
       '  float fres = pow(1.0 - max(dot(n, vd), 0.0), 3.0);',
       '  float depth = smoothstep(uShore-6.0, uShore+120.0, vW.z);',
       '  vec3 c = mix(uShal, uDeep, depth);',
+      '  vec3 al = texture2D(uAlb, ua*0.6 + vec2(0.31,0.17)).rgb;',
+      '  c *= mix(vec3(1.0), clamp(al / vec3(0.037,0.252,0.333), 0.55, 1.7), 0.75*uTex*(1.0-depth*0.35));',
       '  c = mix(c, uSunCol*0.62 + vec3(0.06,0.12,0.18), fres*0.75);',
       '  vec3 hv = normalize(uSun + vd);',
       '  c += uSunCol * pow(max(dot(n,hv),0.0), 90.0) * 1.5 * (1.0-uNight*0.8);',
@@ -4352,6 +4375,7 @@ function buildOcean() {
   m.position.set(0, -0.30, SHORE_Z + 930);
   m.frustumCulled = false; m.renderOrder = -1;
   sky.ocean = m; sky.oceanMat = mat;
+  mafWaterTextures().then(w => { if (!w) return; mat.uniforms.uAlb.value = w.alb; mat.uniforms.uNor.value = w.nor; mat.uniforms.uTex.value = 1; });
   return m;
 }
 
