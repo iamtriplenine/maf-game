@@ -1,6 +1,7 @@
-/* MAF-WORLD-HOME-V1 : maison de depart de chaque joueur (quartier residentiel + app « Maison » du telephone).
+/* MAF-WORLD-HOME-V2 : maison de depart de chaque joueur + appartement 2BHK du proprietaire (999).
    - Le quartier remplace des blocs d'immeubles (voir generateWorld). Chaque joueur recoit un emplacement fixe cote serveur.
    - Les facades sont dessinees en un seul maillage ; l'interieur meuble (home-flat.glb) n'est charge que pour les maisons proches.
+   - L'emplacement du proprietaire (999) remplace le modele standard par ./home-owner-2bhk.glb et ses propres colliders.
    - Porte : ouverte (sans collision) pour le proprietaire et ses invites, fermee pour les autres. */
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
@@ -24,9 +25,34 @@ const FURNITURE = [
   [-0.35, -1.9, 1.05, -1.2, 0.81], [0.04, -1.11, 0.64, -0.48, 1.1]
 ];
 
-const S = { lots: [], doorCol: [], wallRange: [], mesh: null, door: null, group: null, colAttr: null,
+/* Appartement 2BHK du proprietaire (999) : decalage local, murs + mobilier [x0,z0,x1,z1,hauteur]. */
+const OWNER_OX = -5.05, OWNER_OZ = 5.0;
+const OWNER_WALLS = [
+  [0.00, -9.00, 0.25, -4.58, 3.0], [0.00, -3.57, 0.25, 0.00, 3.0],
+  [0.00, -9.00, 11.00, -8.75, 3.0], [10.75, -9.00, 11.00, 0.00, 3.0], [0.00, -0.25, 11.00, 0.00, 3.0],
+  [0.25, -4.85, 4.47, -4.75, 3.0], [5.83, -4.85, 9.45, -4.75, 3.0],
+  [4.25, -8.75, 4.35, -5.83, 3.0], [4.25, -4.97, 4.35, -4.85, 3.0],
+  [4.25, -6.65, 4.47, -6.55, 3.0], [5.33, -6.65, 6.15, -6.55, 3.0],
+  [6.05, -8.75, 6.15, -6.13, 3.0], [6.05, -5.27, 6.15, -4.85, 3.0],
+  [9.35, -8.75, 9.45, -7.23, 3.0], [9.35, -6.37, 9.45, -3.35, 3.0],
+  [9.35, -6.25, 10.75, -6.15, 3.0],
+  [6.55, -3.35, 7.27, -3.25, 3.0], [8.23, -3.35, 9.57, -3.25, 3.0], [10.43, -3.35, 10.75, -3.25, 3.0],
+  [6.55, -3.35, 6.65, -3.03, 3.0], [6.55, -0.97, 6.65, -0.25, 3.0]
+];
+const OWNER_FURNITURE = [
+  [1.20, -8.75, 3.00, -6.80, 0.90], [7.60, -8.75, 9.35, -7.10, 0.90],
+  [0.25, -6.70, 0.85, -4.90, 2.40], [6.15, -8.75, 6.75, -7.10, 2.40],
+  [0.25, -2.90, 1.05, -0.60, 1.00], [1.50, -2.30, 2.30, -1.30, 0.96], [4.30, -2.90, 5.90, -1.60, 0.96],
+  [6.72, -0.84, 10.73, -0.27, 1.06], [10.16, -3.22, 10.73, -0.97, 1.06], [6.65, -3.24, 7.25, -2.60, 2.05],
+  [5.55, -7.40, 6.05, -6.70, 1.02], [10.25, -6.90, 10.75, -6.25, 1.02],
+  [10.25, -6.10, 10.75, -5.10, 2.20], [10.05, -5.00, 10.75, -4.30, 1.05],
+  [5.51, -8.69, 5.99, -8.16, 0.90], [9.51, -8.69, 9.94, -8.31, 0.90]
+];
+
+const S = { lots: [], doorCol: [], wallRange: [], shellRange: [], glassRange: [], colIds: [], mesh: null, glassMesh: null, door: null, group: null, colAttr: null,
   me: null, owners: new Map(), guests: [], invited: [], access: new Set(), max: 0, full: false, loaded: false,
-  template: null, loading: false, retryAt: 0, shown: new Map(), plates: [], next: 0, poll: 0, busy: false, spawned: false };
+  template: null, loading: false, retryAt: 0, ownerSlot: null, ownerTemplate: null, ownerLoading: false, ownerRetryAt: 0,
+  shown: new Map(), plates: [], next: 0, poll: 0, busy: false, spawned: false };
 let CTX = null;
 
 /* ---- plan du quartier : 12 maisons par bloc (3 colonnes x 4 rangees), porte vers le sud ---- */
@@ -63,8 +89,9 @@ function geom(THREE, B) {
 
 /* ---- facades + colliders : appele par generateWorld, une fois les lots connus ---- */
 export function homeBuildShells(THREE, G, lots, base, addCollider) {
-  S.lots = lots; S.doorCol = []; S.wallRange = []; S.shown.forEach(v => v.removeFromParent()); S.shown.clear();
-  S.group = null; S.mesh = null; S.door = null;
+  S.lots = lots; S.doorCol = []; S.wallRange = []; S.shellRange = []; S.glassRange = []; S.colIds = [];
+  S.ownerSlot = null; S.shown.forEach(v => v.removeFromParent()); S.shown.clear();
+  S.group = null; S.mesh = null; S.glassMesh = null; S.door = null;
   if (!lots.length) return;
   const A = { p: [], n: [], c: [] }, W = { p: [], n: [], c: [] };
   A.i = []; W.i = [];
@@ -73,9 +100,11 @@ export function homeBuildShells(THREE, G, lots, base, addCollider) {
   const m4 = new THREE.Matrix4();
   lots.forEach((L, i) => {
     L.doorX = L.x + (DOOR_X0 + DOOR_X1) / 2; L.doorZ = L.z + 2.2;
+    delete L.spotX; delete L.spotZ; delete L.owner2bhk;
     const X = L.x, Z = L.z, Y = base, w = RGB[i % 8];
     const b = (x0, y0, z0, x1, y1, z1, c, T) => box(T || A, X + x0, Y + y0, Z + z0, X + x1, Y + y1, Z + z1, c);
-    const v0 = A.c.length;
+    const a0 = A.p.length, w0 = W.p.length, v0 = A.c.length, cids = [];
+    const putCol = (x0, z0, x1, z1, y1) => cids.push(addCollider(x0, z0, x1, z1, y1, 1));
     // murs (le modele 3D n'a ni facade, ni toit, ni porte d'entree)
     b(-4.8, 0, -2.2, -3.3, H, -2.06, w); b(-3.3, 0, -2.2, -1.9, 0.9, -2.06, w); b(-3.3, 2.1, -2.2, -1.9, H, -2.06, w);
     b(-1.9, 0, -2.2, 4.8, H, -2.06, w);                                  // mur du fond, fenetre de la chambre
@@ -94,15 +123,17 @@ export function homeBuildShells(THREE, G, lots, base, addCollider) {
     // vitres (transparentes)
     const g = [0.62, 0.82, 0.93];
     b(-3.3, 0.9, -2.13, -1.9, 2.1, -2.11, g, W); b(-3.9, 0.9, 2.08, -1.5, 2.1, 2.1, g, W); b(1.5, 0.9, 2.08, 4.0, 2.1, 2.1, g, W);
+    S.shellRange[i] = [a0, A.p.length]; S.glassRange[i] = [w0, W.p.length];
     // colliders : murs (la facade est pleine sauf la porte), cloison, mobilier
     const cy = base + H;
-    addCollider(X - 4.8, Z - 2.2, X + 4.8, Z - 1.92, cy, 1);
-    addCollider(X - 4.8, Z - 2.2, X - 4.52, Z + 2.2, cy, 1); addCollider(X + 4.52, Z - 2.2, X + 4.8, Z + 2.2, cy, 1);
-    addCollider(X - 4.8, Z + 2.0, X + DOOR_X0, Z + 2.2, cy, 1); addCollider(X + DOOR_X1, Z + 2.0, X + 4.8, Z + 2.2, cy, 1);
-    addCollider(X - 0.66, Z - 2.0, X - 0.52, Z - 0.5, cy, 1); addCollider(X - 0.66, Z + 0.5, X - 0.52, Z + 2.0, cy, 1);
-    for (const f of FURNITURE) addCollider(X + f[0], Z + f[1], X + f[2], Z + f[3], base + f[4], 1);
-    S.doorCol[i] = addCollider(X + DOOR_X0, Z + 2.0, X + DOOR_X1, Z + 2.2, base + 2.1, 1);
-    S.doorCol[i] = { k: S.doorCol[i], x0: X + DOOR_X0, z0: Z + 2.0, x1: X + DOOR_X1, z1: Z + 2.2 };
+    putCol(X - 4.8, Z - 2.2, X + 4.8, Z - 1.92, cy);
+    putCol(X - 4.8, Z - 2.2, X - 4.52, Z + 2.2, cy); putCol(X + 4.52, Z - 2.2, X + 4.8, Z + 2.2, cy);
+    putCol(X - 4.8, Z + 2.0, X + DOOR_X0, Z + 2.2, cy); putCol(X + DOOR_X1, Z + 2.0, X + 4.8, Z + 2.2, cy);
+    putCol(X - 0.66, Z - 2.0, X - 0.52, Z - 0.5, cy); putCol(X - 0.66, Z + 0.5, X - 0.52, Z + 2.0, cy);
+    for (const f of FURNITURE) putCol(X + f[0], Z + f[1], X + f[2], Z + f[3], base + f[4]);
+    S.colIds[i] = cids;
+    const dk = addCollider(X + DOOR_X0, Z + 2.0, X + DOOR_X1, Z + 2.2, base + 2.1, 1);
+    S.doorCol[i] = { k: dk, x0: X + DOOR_X0, z0: Z + 2.0, x1: X + DOOR_X1, z1: Z + 2.2 };
     m4.makeTranslation(L.doorX, base + 1.05, Z + 2.1); door.setMatrixAt(i, m4);
   });
   const grp = new THREE.Group(); grp.name = 'home-quarter';
@@ -112,7 +143,7 @@ export function homeBuildShells(THREE, G, lots, base, addCollider) {
   glass.frustumCulled = false; grp.add(glass);
   door.frustumCulled = false; grp.add(door);
   G.add(grp);
-  S.group = grp; S.mesh = mesh; S.door = door; S.colAttr = mesh.geometry.getAttribute('color'); S.base = base;
+  S.group = grp; S.mesh = mesh; S.glassMesh = glass; S.door = door; S.colAttr = mesh.geometry.getAttribute('color'); S.base = base;
   S.THREE = THREE; S.col = null;
   paint(); applyDoors();
 }
@@ -131,16 +162,60 @@ function paint() {
   });
   S.colAttr.needsUpdate = true;
 }
+function collapseRange(mesh, range) {
+  if (!mesh || !range) return;
+  const pos = mesh.geometry.getAttribute('position');
+  if (!pos) return;
+  const a = pos.array;
+  for (let k = range[0]; k < range[1]; k += 3) { a[k] = 0; a[k + 1] = -999; a[k + 2] = 0; }
+  pos.needsUpdate = true;
+}
+function applyOwnerSlot(slot) {
+  if (!Number.isInteger(slot) || slot < 0 || slot >= S.lots.length || S.ownerSlot != null) return;
+  S.ownerSlot = slot;
+  collapseRange(S.mesh, S.shellRange[slot]);
+  collapseRange(S.glassMesh, S.glassRange[slot]);
+  const prev = S.shown.get(slot);
+  if (prev) { prev.removeFromParent(); S.shown.delete(slot); }
+  const col = CTX && CTX.col;
+  if (col) {
+    for (const k of (S.colIds[slot] || [])) col.x0[k] = col.z0[k] = col.x1[k] = col.z1[k] = NaN;
+    const dc = S.doorCol[slot];
+    if (dc) col.x0[dc.k] = col.z0[dc.k] = col.x1[dc.k] = col.z1[dc.k] = NaN;
+  }
+  const L = S.lots[slot], ox = L.x + OWNER_OX, oz = L.z + OWNER_OZ;
+  L.owner2bhk = { ox, oz };
+  L.doorX = ox + 0.125; L.doorZ = oz - 4.075;
+  L.spotX = ox - 1.65; L.spotZ = oz - 4.075;
+  if (CTX && CTX.addCollider) {
+    for (const b of OWNER_WALLS) CTX.addCollider(ox + b[0], oz + b[1], ox + b[2], oz + b[3], S.base + 0.22 + b[4]);
+    for (const b of OWNER_FURNITURE) CTX.addCollider(ox + b[0], oz + b[1], ox + b[2], oz + b[3], S.base + 0.22 + b[4]);
+    const dk = CTX.addCollider(ox + 0.08, oz - 4.58, ox + 0.22, oz - 3.57, S.base + 2.3);
+    S.doorCol[slot] = { k: dk, x0: ox + 0.08, z0: oz - 4.58, x1: ox + 0.22, z1: oz - 3.57 };
+  }
+  if (CTX && CTX.rebuild) CTX.rebuild();
+  loadOwnerTemplate();
+}
+function syncOwnerDoor(open) {
+  if (S.ownerSlot == null) return;
+  const o = S.shown.get(S.ownerSlot);
+  if (!o) return;
+  o.traverse(c => {
+    if (!c.name) return;
+    if (/^Front[_ ]door[_ ]leaf$/i.test(c.name) || /^Door[_ ]handle$/i.test(c.name)) c.visible = !open;
+  });
+}
 function applyDoors() {
   if (!S.door || !CTX) return;
   const col = CTX.col, THREE = S.THREE, m4 = new THREE.Matrix4(), z = new THREE.Matrix4().makeScale(0, 0, 0);
   S.lots.forEach((L, i) => {
     const d = S.doorCol[i], open = S.access.has(i);
-    if (col) {
+    if (col && d) {
       col.x0[d.k] = open ? 1e7 : d.x0; col.x1[d.k] = open ? 1e7 : d.x1;
       col.z0[d.k] = open ? 1e7 : d.z0; col.z1[d.k] = open ? 1e7 : d.z1;
     }
-    if (open) S.door.setMatrixAt(i, z);
+    if (i === S.ownerSlot) { S.door.setMatrixAt(i, z); syncOwnerDoor(open); }
+    else if (open) S.door.setMatrixAt(i, z);
     else { m4.makeTranslation(L.doorX, S.base + 1.05, L.z + 2.1); S.door.setMatrixAt(i, m4); }
   });
   S.door.instanceMatrix.needsUpdate = true;
@@ -166,6 +241,7 @@ async function refresh() {
     S.access = new Set();
     if (j.mine && j.mine.slot < S.lots.length) S.access.add(j.mine.slot);
     for (const g of S.invited) if (g.slot < S.lots.length) S.access.add(g.slot);
+    if (Number.isInteger(j.ownerSlot)) applyOwnerSlot(j.ownerSlot);
     S.loaded = true;
     paint(); applyDoors(); syncPlaces(); drawPage();
     if (j.mine && j.mine.created && !S.spawned && j.mine.slot < S.lots.length) { S.spawned = true; goHome(true); }
@@ -173,7 +249,7 @@ async function refresh() {
   S.busy = false;
 }
 function myLot() { return S.me && S.me.slot < S.lots.length ? S.lots[S.me.slot] : null; }
-function spot(L) { return { x: L.doorX, z: L.doorZ + 1.6 }; }
+function spot(L) { return L.spotX != null ? { x: L.spotX, z: L.spotZ } : { x: L.doorX, z: L.doorZ + 1.6 }; }
 function goHome(silent) {
   const L = myLot();
   if (!L) return CTX.toast(S.full ? 'Le quartier est complet.' : 'Ta maison n’est pas encore prête.', 'bad');
@@ -187,18 +263,22 @@ function syncPlaces() {
   const P = CTX.places;
   for (let i = P.length - 1; i >= 0; i--) if (P[i].home) P.splice(i, 1);
   const L = myLot();
-  if (L) P.push({ label: 'Ma maison', icon: '⌂', x: L.doorX, z: L.doorZ + 1.6, home: true });
-  for (const g of S.invited) { const l = S.lots[g.slot]; if (l) P.push({ label: 'Chez ' + g.name, icon: '⌂', x: l.doorX, z: l.doorZ + 1.6, home: true }); }
+  if (L) { const p = spot(L); P.push({ label: 'Ma maison', icon: '⌂', x: p.x, z: p.z, home: true }); }
+  for (const g of S.invited) { const l = S.lots[g.slot]; if (l) { const p = spot(l); P.push({ label: 'Chez ' + g.name, icon: '⌂', x: p.x, z: p.z, home: true }); } }
 }
 export function homeMapDraw(c, toS) {
   if (!S.lots.length) return;
   c.save();
   c.fillStyle = 'rgba(255,90,170,.28)'; c.strokeStyle = 'rgba(255,120,190,.6)'; c.lineWidth = 1;
   c.beginPath();
-  for (const L of S.lots) {
-    const a = toS(L.x - 4.8, L.z - 2.2), b = toS(L.x + 4.8, L.z - 2.2), d = toS(L.x + 4.8, L.z + 2.2), e = toS(L.x - 4.8, L.z + 2.2);
+  S.lots.forEach((L, i) => {
+    const x0 = i === S.ownerSlot && L.owner2bhk ? L.owner2bhk.ox : L.x - 4.8;
+    const x1 = i === S.ownerSlot && L.owner2bhk ? L.owner2bhk.ox + 11 : L.x + 4.8;
+    const z0 = i === S.ownerSlot && L.owner2bhk ? L.owner2bhk.oz - 9 : L.z - 2.2;
+    const z1 = i === S.ownerSlot && L.owner2bhk ? L.owner2bhk.oz : L.z + 2.2;
+    const a = toS(x0, z0), b = toS(x1, z0), d = toS(x1, z1), e = toS(x0, z1);
     c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.lineTo(d[0], d[1]); c.lineTo(e[0], e[1]); c.closePath();
-  }
+  });
   c.fill(); c.stroke();
   c.lineWidth = 2; c.lineJoin = 'round';
   S.access.forEach(i => {
@@ -230,6 +310,30 @@ async function loadTemplate() {
   } catch (e) { S.retryAt = Date.now() + 15000; }
   S.loading = false;
 }
+async function loadOwnerTemplate() {
+  if (S.ownerTemplate || S.ownerLoading || Date.now() < S.ownerRetryAt) return;
+  S.ownerLoading = true;
+  try {
+    const g = await new GLTFLoader().loadAsync(new URL('./home-owner-2bhk.glb', document.baseURI).href);
+    const seen = new Set();
+    g.scene.traverse(o => {
+      if (!o.isMesh) return;
+      o.castShadow = false; o.receiveShadow = false;
+      const m = o.material;
+      if (m && !seen.has(m)) {
+        seen.add(m);
+        if (m.transmission > 0) {
+          m.transmission = 0; m.transparent = true; m.opacity = 0.32; m.depthWrite = false; m.needsUpdate = true;
+        }
+        if (!m.transparent && m.color && m.emissive) {
+          m.emissive.copy(m.color).multiplyScalar(0.28); if (m.map) m.emissiveMap = m.map;
+        }
+      }
+    });
+    S.ownerTemplate = g.scene;
+  } catch (e) { S.ownerRetryAt = Date.now() + 15000; }
+  S.ownerLoading = false;
+}
 function plate(i) {
   const THREE = S.THREE, cv = document.createElement('canvas'); cv.width = 256; cv.height = 64;
   const tex = new THREE.CanvasTexture(cv), sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
@@ -256,11 +360,20 @@ function streamNear() {
   }
   near.sort((a, b) => a[0] - b[0]);
   if (near.length) loadTemplate();
-  const want = new Set(S.template ? near.filter(n => n[0] < 36).slice(0, 3).map(n => n[1]) : []);
+  if (S.ownerSlot != null) loadOwnerTemplate();
+  const want = new Set(near.filter(n => n[0] < 36 && (n[1] === S.ownerSlot ? !!S.ownerTemplate : !!S.template)).slice(0, 3).map(n => n[1]));
   for (const [i, o] of S.shown) if (!want.has(i)) { o.removeFromParent(); S.shown.delete(i); }
   for (const i of want) if (!S.shown.has(i)) {
-    const o = S.template.clone(true), L = S.lots[i];
-    o.position.set(L.x, S.base, L.z); CTX.scene().add(o); S.shown.set(i, o);
+    const L = S.lots[i];
+    if (i === S.ownerSlot && L.owner2bhk) {
+      const o = S.ownerTemplate.clone(true);
+      o.position.set(L.owner2bhk.ox, S.base, L.owner2bhk.oz);
+      CTX.scene().add(o); S.shown.set(i, o);
+      syncOwnerDoor(S.access.has(i));
+    } else {
+      const o = S.template.clone(true);
+      o.position.set(L.x, S.base, L.z); CTX.scene().add(o); S.shown.set(i, o);
+    }
   }
   // plaques : nom du proprietaire au-dessus de la porte, pour les 3 maisons les plus proches
   const THREE = S.THREE, show = near.filter(n => n[0] < 26).slice(0, 3);
@@ -270,15 +383,29 @@ function streamNear() {
     if (!n) { sp.visible = false; return; }
     const L = S.lots[n[1]], o = S.owners.get(n[1]);
     setPlate(sp, o ? (S.me && S.me.slot === n[1] ? 'Chez toi' : 'Maison de ' + o.name) : 'Maison libre');
-    sp.position.set(L.doorX, S.base + 3.3, L.doorZ + 0.4); sp.visible = true;
+    if (n[1] === S.ownerSlot) sp.position.set(L.doorX - 0.35, S.base + 3.45, L.doorZ);
+    else sp.position.set(L.doorX, S.base + 3.3, L.doorZ + 0.4);
+    sp.visible = true;
   });
+}
+export function homeGroundY(x, z) {
+  if (S.ownerSlot == null) return null;
+  const L = S.lots[S.ownerSlot];
+  if (!L || !L.owner2bhk) return null;
+  const lx = x - L.owner2bhk.ox, lz = z - L.owner2bhk.oz;
+  if (lx >= -0.05 && lx <= 11.05 && lz >= -9.05 && lz <= 1.55) return S.base + 0.22;
+  if (lx >= -0.95 && lx < -0.05 && lz >= -4.80 && lz <= -3.35) return S.base + 0.14;
+  return null;
 }
 export function homePrompt() {
   const p = CTX && CTX.player();
   if (!p || p.mode !== 'walk' || !S.loaded) return '';
   for (let i = 0; i < S.lots.length; i++) {
     const L = S.lots[i];
-    if (Math.abs(p.x - L.doorX) < 2.4 && p.z > L.doorZ - 0.2 && p.z < L.doorZ + 3.2 && !S.access.has(i)) {
+    const near = i === S.ownerSlot
+      ? (p.x > L.doorX - 3.0 && p.x < L.doorX + 0.5 && Math.abs(p.z - L.doorZ) < 2.2)
+      : (Math.abs(p.x - L.doorX) < 2.4 && p.z > L.doorZ - 0.2 && p.z < L.doorZ + 3.2);
+    if (near && !S.access.has(i)) {
       const o = S.owners.get(i);
       return o ? 'Maison de ' + esc(o.name) + ' · porte fermée (invités seulement)' : 'Maison libre · porte fermée';
     }
@@ -358,10 +485,14 @@ function drawPage() {
   else if (!S.me) h += '<div class="mh-card"><div class="mh-addr">Quartier complet</div><div class="mh-sub">Aucune maison libre pour le moment.</div></div>';
   else if (!L) h += '<div class="mh-card"><div class="mh-addr">Maison n° ' + (S.me.slot + 1) + '</div><div class="mh-sub">Elle apparaîtra dans le quartier à la prochaine mise à jour du monde.</div></div>';
   else {
-    h += '<div class="mh-card"><div class="mh-addr">' + esc(homeSlotLabel(S.me.slot)) + '</div><div class="mh-sub">Ta maison de départ · appartement meublé</div>' +
+    const isOwnerHome = S.me.slot === S.ownerSlot;
+    h += '<div class="mh-card"><div class="mh-addr">' + esc(homeSlotLabel(S.me.slot)) + '</div><div class="mh-sub">' +
+      (isOwnerHome ? 'Résidence propriétaire · appartement 2BHK meublé' : 'Ta maison de départ · appartement meublé') + '</div>' +
       '<div class="mh-row"><button type="button" class="mh-btn" data-a="go">' + IC.home + 'Rentrer</button><button type="button" class="mh-btn pk" data-a="route">' + IC.pin + 'Itinéraire</button></div></div>';
-    h += '<div class="mh-h">Couleur de la façade</div><div class="mh-card"><div class="mh-sw">' +
-      FACADES.map((c, i) => '<button type="button" data-a="color" data-c="' + i + '" style="background:' + c + '" aria-label="Couleur ' + (i + 1) + '" aria-pressed="' + (S.me.facade === i) + '"></button>').join('') + '</div></div>';
+    if (!isOwnerHome) {
+      h += '<div class="mh-h">Couleur de la façade</div><div class="mh-card"><div class="mh-sw">' +
+        FACADES.map((c, i) => '<button type="button" data-a="color" data-c="' + i + '" style="background:' + c + '" aria-label="Couleur ' + (i + 1) + '" aria-pressed="' + (S.me.facade === i) + '"></button>').join('') + '</div></div>';
+    }
     h += '<div class="mh-h">Invités (' + S.guests.length + '/10)</div><div class="mh-card">' +
       (S.guests.length ? S.guests.map(g => '<div class="mh-g"><span>' + esc(g.name) + '</span><button type="button" class="mh-ic" data-a="del" data-id="' + esc(g.id) + '" aria-label="Retirer ' + esc(g.name) + '">' + IC.x + '</button></div>').join('') : '<div class="mh-none">Personne pour l’instant. Un invité peut entrer chez toi quand tu n’es pas là.</div>') +
       '<div class="mh-add"><input type="text" placeholder="Pseudo ou ID à 5 chiffres" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Pseudo ou ID du joueur invité"><button type="button" class="mh-ic" data-a="add" aria-label="Inviter">' + IC.plus + '</button></div><div class="mh-msg" role="status">' + esc(PH.msg) + '</div></div>';
@@ -384,8 +515,8 @@ async function onPage(e) {
   if (!b) return;
   const a = b.dataset.a, L = myLot();
   if (a === 'go') goHome(false);
-  else if (a === 'route' && L) CTX.route(L.doorX, L.doorZ + 1.6, 'Ma maison');
-  else if (a === 'visit') { const l = S.lots[+b.dataset.s]; if (l) CTX.route(l.doorX, l.doorZ + 1.6, 'Maison invitée'); }
+  else if (a === 'route' && L) { const p = spot(L); CTX.route(p.x, p.z, 'Ma maison'); }
+  else if (a === 'visit') { const l = S.lots[+b.dataset.s]; if (l) { const p = spot(l); CTX.route(p.x, p.z, 'Maison invitée'); } }
   else if (a === 'add') addGuest();
   else if (a === 'del') { try { await api('/guests/' + encodeURIComponent(b.dataset.id), 'DELETE'); PH.msg = 'Invité retiré.'; } catch (x) { PH.msg = x.message; } S.busy = false; await refresh(); drawPage(); }
   else if (a === 'color') { try { await api('/facade', 'POST', { color: +b.dataset.c }); PH.msg = ''; } catch (x) { PH.msg = x.message; } S.busy = false; await refresh(); drawPage(); }
