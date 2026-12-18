@@ -1716,7 +1716,7 @@ function clampToWorld(p) {
    irregulière : sable tropical + routes en bitume. Aucun changement du reste du monde.
    Les modèles sont dans ./island-roads/ (GLB + Textures/colormap.png). */
 const ISL = (() => {
-  const T = 10, NB = 6, PHI = 0.12;                       // taille d'une tuile, tuiles du pont, rotation de l'ile
+  const T = 10, NB = 15, PHI = 0.12; /*MAF-BRIDGE-SUSPENSION-V1*/                       // taille d'une tuile, tuiles du pont, rotation de l'ile
   const S = { x: VILLA.x + 42, z: 244 };                      // debut du pont : a l'est de la villa et du loft, sur la plage (accessible en voiture)
   const fx = Math.sin(PHI), fz = Math.cos(PHI);
   const O = { x: S.x + (NB + 0.5) * T * fx, z: S.z + (NB + 0.5) * T * fz };       // centre de la tuile (0,0)
@@ -1766,11 +1766,13 @@ function islSandY(sd) {
 }
 const islInBridge = (l, lat) => Math.abs(l.x) <= (lat || 5) && l.z >= -(ISL.NB * ISL.T + ISL.T / 2) && l.z <= -ISL.T / 2;
 // Hauteur du sol sur le pont / l'ile, ou null si le point est ailleurs (le monde habituel s'applique).
+// MAF-BRIDGE-SUSPENSION-V1 : legere bosse du tablier du pont suspendu (centre du pont = z local -(NB*T+10)/2).
+function islBridgeArch(lz) { const u = (lz + (ISL.NB * ISL.T + 10) / 2) / 66; return u * u < 1 ? 0.85 * (1 - u * u) : 0; }
 function islandGround(x, z) {
   if (z < ISL.S.z - 1) return null;
   const l = islToLocal(x, z);
   if (l.z > 245 || Math.abs(l.x) > 285) return null;
-  if (islInBridge(l)) return ISL.ROAD_Y + 0.06;
+  if (islInBridge(l)) return ISL.ROAD_Y + 0.06 + islBridgeArch(l.z);
   const sd = islSd(l.x, l.z);
   if (sd < -6) return null;
   const i = Math.round(l.x / ISL.T), j = Math.round(l.z / ISL.T);
@@ -1851,22 +1853,12 @@ async function islandInit() {
   try {
     const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
     const ld = new GLTFLoader();
-    const names = ['road-straight', 'road-bend', 'road-intersection', 'road-crossroad', 'road-end', 'road-bridge', 'bridge-pillar-wide', 'light-square', 'road-roundabout'];
+    const names = ['road-straight', 'road-bend', 'road-intersection', 'road-crossroad', 'road-end', 'light-square', 'road-roundabout'];
     const models = {};
     await Promise.all(names.map(async n => {
       const url = new URL('./island-roads/' + n + '.glb', document.baseURI);
       models[n] = (await ld.loadAsync(url.href)).scene;
     }));
-    /* MAF-BRIDGE-OPEN-V1 : pont decouvert, on retire le toit et ses poteaux (tout ce qui depasse la bordure). */
-    models['road-bridge'].traverse(o => {
-      const g = o.isMesh && o.geometry;
-      if (!g || !g.index) return;
-      const pos = g.attributes.position, idx = g.index.array, keep = [];
-      for (let t = 0; t < idx.length; t += 3) {
-        if (Math.max(pos.getY(idx[t]), pos.getY(idx[t + 1]), pos.getY(idx[t + 2])) < 0.065) keep.push(idx[t], idx[t + 1], idx[t + 2]);
-      }
-      g.setIndex(keep);
-    });
     const G = new THREE.Group(); G.name = 'tropical-island'; const kit = new THREE.Group(); kit.name = 'island-kit'; G.add(kit);
     G.position.set(ISL.O.x, 0, ISL.O.z); G.rotation.y = ISL.PHI;
     const put = (name, x, y, z, rot, sx, sy, sz) => {
@@ -1906,12 +1898,17 @@ async function islandInit() {
       if (pc) put(pc.name, i * T, Y, j * T, pc.rot, T, 2.5, T);
     });
     ISL.rb.forEach(([ci, cj]) => put('road-roundabout', ci * T, Y, cj * T, 0, T, 2.5, T));
-    // Pont : tuiles "road-bridge" alignees sur l'axe nord-sud de l'ile, avec piliers.
-    for (let k = 1; k <= ISL.NB; k++) {
-      put('road-bridge', 0, Y, -k * T, Math.PI / 2, T, 3, T);
-      put('bridge-pillar-wide', -T / 2 + 1.2, Y - 3.4, -k * T, 0, T, 6.8, T);
-      put('bridge-pillar-wide', T / 2 - 1.2, Y - 3.4, -k * T, 0, T, 6.8, T);
-    }
+    // MAF-BRIDGE-SUSPENSION-V1 : pont suspendu (suspension-bridge.glb, compresse meshopt + quantifie, textures intactes).
+    try {
+      const { MeshoptDecoder } = await import('three/addons/libs/meshopt_decoder.module.js');
+      const bl = new GLTFLoader(); bl.setMeshoptDecoder(MeshoptDecoder);
+      const bg = (await bl.loadAsync(new URL('./island-roads/suspension-bridge.glb', document.baseURI).href)).scene;
+      bg.name = 'island-suspension-bridge';
+      bg.position.set(0, ISL.ROAD_Y + 0.06 - 9.15, -(ISL.NB * ISL.T + 10) / 2);   // tablier a hauteur de route aux deux bouts
+      bg.rotation.y = Math.PI / 2;                                                  // longueur du pont = axe nord-sud de l'ile
+      bg.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = true; } });
+      G.add(bg);
+    } catch (e) { dbgFail('island-bridge', e); }
 
     // ---- Etape 2 : lampadaires du kit + lumieres du jeu (tete de lampe, halo au sol, eclairage de nuit) ----
     {
@@ -4846,7 +4843,7 @@ function stepPlayer(dt, input) {
   p.x = nx; p.z = nz;
   const R = OUTER - 26;
   p.x = clamp(p.x, -R, R);
-  p.z = clamp(p.z, -R, R); islandWalkClamp(p, SHORE_Z + 4); /*MAF-ISLAND-V1*/
+  p.z = clamp(p.z, -R, Math.max(R, ISL.south + 60)); islandWalkClamp(p, SHORE_Z + 4); /*MAF-ISLAND-V1*/
 
   villa2Hint = p.y; const gy = groundY(p.x, p.z); villa2Hint = -1e9;
   if (p.y <= gy) { p.y = gy; if (p.vy < 0) p.vy = 0; p.onGround = true; p.air = 0; }
@@ -8303,7 +8300,7 @@ function applySave(o, opts) {
     });
   }
   const p = o.player;
-  player.x = clamp(p.x, -OUTER, OUTER); player.z = clamp(p.z, -OUTER, OUTER - 26); islandWalkClamp(player, SHORE_Z); /*MAF-ISLAND-V1*/
+  player.x = clamp(p.x, -OUTER, OUTER); player.z = clamp(p.z, -OUTER, Math.max(OUTER - 26, ISL.south + 60)); islandWalkClamp(player, SHORE_Z); /*MAF-ISLAND-V1*/
   player.yaw = isFinite(p.yaw) ? p.yaw : 0;
   player.vx = player.vz = player.vy = 0;
   player.y = groundY(player.x, player.z);
