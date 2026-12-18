@@ -123,8 +123,33 @@ const measureRotBox = () => {
   };
 };
 
+// MAF-WORLD-STABLE-V1 : si la page se recharge toute seule (iPhone qui libere la memoire, mise a jour...), on reprend
+// le jeu sans repasser par « Entrer dans le monde ». Le repere est efface des que le joueur quitte volontairement.
+const WORLD_FLAG = "maf:world-playing";
+const worldResume = () => {
+  try {
+    const t = Number(sessionStorage.getItem(WORLD_FLAG));
+    return Number.isFinite(t) && t > 0 && Date.now() - t < 20 * 60 * 1000;
+  } catch { return false; }
+};
+const worldFlag = (on) => {
+  try { if (on) sessionStorage.setItem(WORLD_FLAG, String(Date.now())); else sessionStorage.removeItem(WORLD_FLAG); } catch { /* optionnel */ }
+};
+
 export default function WorldPage() {
-  const [playing, setPlaying] = useState(false);
+  const [playing, setPlaying] = useState(worldResume);
+  const leaving = useRef(false);
+  const backAt = useRef(0);
+  const [backHint, setBackHint] = useState(false);
+  useEffect(() => {
+    if (!playing) return undefined;
+    worldFlag(true);
+    const beat = setInterval(() => worldFlag(true), 15000);
+    try {
+      if (!(window.history.state && window.history.state.mafWorld)) window.history.pushState({ mafWorld: true }, "");
+    } catch { /* pas grave */ }
+    return () => { clearInterval(beat); worldFlag(false); };
+  }, [playing]);
   const frameRef = useRef(null);
   const [forceRotate, setForceRotate] = useState(false);
   const [portrait, setPortrait] = useState(false);
@@ -242,13 +267,23 @@ export default function WorldPage() {
 
   const leave = () => {
     // Le bouton retour du telephone et le bouton de sortie font la meme chose.
-    if (window.history.state && window.history.state.mafWorld) window.history.back();
+    if (window.history.state && window.history.state.mafWorld) { leaving.current = true; window.history.back(); }
     else setPlaying(false);
   };
 
   useEffect(() => {
     if (!playing) return undefined;
-    const onPop = () => setPlaying(false);
+    // Un geste de retour accidentel (balayage depuis le bord de l'ecran) ne fait plus sortir du jeu :
+    // il faut deux retours en moins de 2,5 secondes. Le bouton de sortie du menu quitte tout de suite.
+    const onPop = () => {
+      if (leaving.current) { leaving.current = false; setPlaying(false); return; }
+      const now = Date.now();
+      if (now - backAt.current < 2500) { setPlaying(false); return; }
+      backAt.current = now;
+      try { window.history.pushState({ mafWorld: true }, ""); } catch { /* pas grave */ }
+      setBackHint(true);
+      setTimeout(() => setBackHint(false), 2500);
+    };
     // Le bouton de sortie est maintenant dans le menu du jeu (iframe) : il nous previent par message.
     const onMsg = (e) => {
       if (e.origin !== window.location.origin || !e.data) return;
@@ -355,6 +390,13 @@ export default function WorldPage() {
               }
             }}
           />
+          {backHint && (
+            <div role="status" style={{ position: "absolute", left: "50%", bottom: 28, transform: "translateX(-50%)", zIndex: 5,
+              padding: "9px 16px", borderRadius: 14, background: "rgba(5,3,15,.92)", border: "1px solid rgba(150,120,255,.5)",
+              color: "#fff", font: "600 13px system-ui, sans-serif", pointerEvents: "none", whiteSpace: "nowrap" }}>
+              Appuie encore sur retour pour quitter World
+            </div>
+          )}
         </div>
       )}
     </>
