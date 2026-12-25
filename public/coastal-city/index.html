@@ -3080,9 +3080,20 @@ function patchTiling(mat, tx, ty) {
   return mat;
 }
 
+/* MAF-ASPHALT-V1 : bitume de la ville (asphalt_02). UV route = 8 unites, repeat 2 = motif de 4 unites. */
+function mafAsphalt(mat) {
+  const tl = new THREE.TextureLoader();
+  const load = (n, srgb, done) => tl.load(new URL('./asphalt/' + n + '.jpg', document.baseURI).href, t => {
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2, 2); t.anisotropy = 8;
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    done(t); mat.needsUpdate = true;
+  }, undefined, e => dbgFail('asphalt-' + n, e));
+  load('diff', true, t => { mat.map = t; });
+  load('normal', false, t => { mat.normalMap = t; });
+}
 const MATS = {};
 function buildMaterials() {
-  MATS.road = new THREE.MeshLambertMaterial({ map: TEX.road });
+  MATS.road = new THREE.MeshLambertMaterial({ map: TEX.road }); mafAsphalt(MATS.road);
   MATS.walk = new THREE.MeshLambertMaterial({ map: TEX.walk });
   MATS.roof = new THREE.MeshLambertMaterial({ map: TEX.roof });
   MATS.sand = new THREE.MeshLambertMaterial({ map: TEX.sand });
