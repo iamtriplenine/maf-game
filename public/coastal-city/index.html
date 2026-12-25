@@ -1771,6 +1771,59 @@ const islInBridge = (l, lat) => Math.abs(l.x) <= (lat || 5) && l.z >= -(ISL.NB *
 // Hauteur du sol sur le pont / l'ile, ou null si le point est ailleurs (le monde habituel s'applique).
 // MAF-BRIDGE-SUSPENSION-V1 : legere bosse du tablier du pont suspendu (centre du pont = z local -(NB*T+10)/2).
 function islBridgeArch(lz) { const u = (lz + (ISL.NB * ISL.T + 10) / 2) / 66; return u * u < 1 ? 0.85 * (1 - u * u) : 0; }
+/* MAF-MOUNTAIN-V1 BEGIN : petite montagne (texture marble_rock_03) dans le bloc libre ouest de l'ile.
+   x/z/r/h en repere local de l'ile : modifiables ici. */
+const ISL_MTN = { x: -40, z: 105, r: 30, h: 20, tile: 7 };
+function mtnNoise(x, z) {
+  const hsh = (a, b) => { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); };
+  const i = Math.floor(x), j = Math.floor(z), fx = x - i, fz = z - j, u = fx * fx * (3 - 2 * fx), v = fz * fz * (3 - 2 * fz);
+  return (hsh(i, j) * (1 - u) + hsh(i + 1, j) * u) * (1 - v) + (hsh(i, j + 1) * (1 - u) + hsh(i + 1, j + 1) * u) * v;
+}
+// Hauteur au-dessus du sable (0 hors de la montagne). Sert au maillage ET au sol : on peut grimper.
+function mtnHeight(lx, lz) {
+  const dx = lx - ISL_MTN.x, dz = lz - ISL_MTN.z, th = Math.atan2(dz, dx);
+  const R = ISL_MTN.r * (0.9 + 0.07 * Math.sin(3 * th + 1) + 0.03 * Math.sin(7 * th));
+  const d = Math.hypot(dx, dz) / R;
+  if (d >= 1) return 0;
+  const k = 1 - d, base = k * k * (3 - 2 * k);
+  const ridge = 1 - Math.abs(mtnNoise(lx * 0.13, lz * 0.13) * 2 - 1);
+  const det = mtnNoise(lx * 0.33 + 9, lz * 0.33 + 4) - 0.5;
+  return Math.max(0, ISL_MTN.h * Math.pow(base, 1.15) * (0.72 + 0.4 * ridge) + det * 2.2 * Math.min(1, k * 3));
+}
+function islandMountainInit(G) {
+  const N = 110, S = ISL_MTN.r * 2.1, geo = new THREE.PlaneGeometry(S, S, N, N);
+  geo.rotateX(-Math.PI / 2);
+  const p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i) + ISL_MTN.x, z = p.getZ(i) + ISL_MTN.z, h = mtnHeight(x, z);
+    p.setXYZ(i, x, h > 0 ? ISL.SAND_Y + h : ISL.SAND_Y - 0.25, z);
+  }
+  geo.computeVertexNormals();
+  const tl = new THREE.TextureLoader();
+  const tex = (n, srgb) => {
+    const t = tl.load(new URL('./mountain/' + n + '.jpg', document.baseURI).href, undefined, undefined, e => dbgFail('mountain-' + n, e));
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  };
+  const U = { mtnDiff: { value: tex('diff', true) }, mtnNor: { value: tex('normal') }, mtnRough: { value: tex('rough') }, mtnScale: { value: 1 / ISL_MTN.tile } };
+  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 0 });
+  // Projection triplanaire : la texture ne s'etire pas sur les pentes.
+  mat.onBeforeCompile = sh => {
+    Object.assign(sh.uniforms, U);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vMtnP;\nvarying vec3 vMtnN;')
+      .replace('#include <fog_vertex>', '#include <fog_vertex>\nvMtnP = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvMtnN = normalize(mat3(modelMatrix) * objectNormal);');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vMtnP;\nvarying vec3 vMtnN;\nuniform sampler2D mtnDiff;\nuniform sampler2D mtnNor;\nuniform sampler2D mtnRough;\nuniform float mtnScale;')
+      .replace('#include <map_fragment>', 'vec3 mW = pow(abs(normalize(vMtnN)), vec3(4.0)); mW /= (mW.x + mW.y + mW.z);\nvec3 mP = vMtnP * mtnScale;\ndiffuseColor.rgb *= texture2D(mtnDiff, mP.zy).rgb * mW.x + texture2D(mtnDiff, mP.xz).rgb * mW.y + texture2D(mtnDiff, mP.xy).rgb * mW.z;')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = roughness * (texture2D(mtnRough, mP.zy).g * mW.x + texture2D(mtnRough, mP.xz).g * mW.y + texture2D(mtnRough, mP.xy).g * mW.z);')
+      .replace('#include <normal_fragment_maps>', 'vec3 gN = normalize(vMtnN);\nvec3 tx = texture2D(mtnNor, mP.zy).xyz * 2.0 - 1.0;\nvec3 ty = texture2D(mtnNor, mP.xz).xyz * 2.0 - 1.0;\nvec3 tz = texture2D(mtnNor, mP.xy).xyz * 2.0 - 1.0;\ntx = vec3(tx.xy + gN.zy, gN.x); ty = vec3(ty.xy + gN.xz, gN.y); tz = vec3(tz.xy + gN.xy, gN.z);\nvec3 wN = normalize(tx.zyx * mW.x + ty.xzy * mW.y + tz.xyz * mW.z);\nnormal = normalize((viewMatrix * vec4(wN, 0.0)).xyz);');
+  };
+  const m = new THREE.Mesh(geo, mat); m.name = 'island-mountain'; m.castShadow = true; m.receiveShadow = true; G.add(m);
+}
+/* MAF-MOUNTAIN-V1 END */
+
 function islandGround(x, z) {
   if (z < ISL.S.z - 1) return null;
   const l = islToLocal(x, z);
@@ -1780,7 +1833,7 @@ function islandGround(x, z) {
   if (sd < -6) return null;
   const i = Math.round(l.x / ISL.T), j = Math.round(l.z / ISL.T);
   if (ISL.cells.has(ISL.key(i, j)) && sd > 0) return ISL.ROAD_Y + 0.05;
-  return islSandY(sd);
+  const mh = sd > 0 ? mtnHeight(l.x, l.z) : 0; if (mh > 0) return ISL.SAND_Y + mh; /*MAF-MOUNTAIN-V1*/
 }
 function islandWalkable(x, z, lat, inset) {
   const l = islToLocal(x, z);
@@ -1986,7 +2039,7 @@ async function islandInit() {
       const fm = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.32, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
       const foam = new THREE.Mesh(fg, fm); foam.renderOrder = 3; G.add(foam);
     }
-    scene.add(G); ISL.group = G; islandPropsInit(G); /*MAF-ISLAND-PROPS-V1*/
+    try { islandMountainInit(G); } catch (e) { dbgFail('island-mountain', e); } /*MAF-MOUNTAIN-V1*/ islandPropsInit(G); /*MAF-ISLAND-PROPS-V1*/
   } catch (e) {
     ISL.retryAt = nowMs() + 15000; dbgFail('island', e);
   }
@@ -2000,7 +2053,7 @@ const ISL_PROPS = [
   { name: 'island-beach-camp', file: 'camp-plage.glb', x: -68, z: 14, yaw: -2.934, bb: [-11, -8, 14, 10] },
   { name: 'island-lighthouse', file: 'phare-ile.glb', x: 60, z: 23, yaw: -0.408, bb: [-16, -22, 18, 16] }
 ];
-function islPropBlocked(x, z) { if (x > 10 && x < 74 && z > 70 && z < 142) return true; /*MAF-FARM-V1*/
+function islPropBlocked(x, z) { if (Math.hypot(x - ISL_MTN.x, z - ISL_MTN.z) < ISL_MTN.r + 2) return true; /*MAF-MOUNTAIN-V1*/ if (x > 10 && x < 74 && z > 70 && z < 142) return true; /*MAF-FARM-V1*/
   for (const P of ISL_PROPS) {
     const dx = x - P.x, dz = z - P.z, c = Math.cos(P.yaw), s = Math.sin(P.yaw);
     const u = dx * c - dz * s, v = dx * s + dz * c;
