@@ -1802,6 +1802,17 @@ function abjRedEarth() {
   return new THREE.MeshLambertMaterial({ map: t });
 }
 /* MAF-ABIDJAN-V1 END */
+/* MAF-GROUND-V1 : sol rocheux (rocky_trail) du territoire de l'ile. tile = taille d'un motif. */
+function islandRockyGround() {
+  const tile = 6, tl = new THREE.TextureLoader();
+  const tex = (n, srgb) => {
+    const t = tl.load(new URL('./ground/' + n + '.jpg', document.baseURI).href, undefined, undefined, e => dbgFail('ground-' + n, e));
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(10 / tile, 10 / tile); t.anisotropy = 8;
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  };
+  return new THREE.MeshStandardMaterial({ map: tex('diff', true), normalMap: tex('normal'), roughnessMap: tex('rough'), roughness: 1, metalness: 0 });
+}
 function islSd(lx, lz) { return Math.max(islSdBase(lx, lz), abjSd(lx, lz)); }
 function islSdBase(lx, lz) {
   const dx = (lx - ISL.cx) / ISL.A, dz = (lz - ISL.cz) / ISL.B, th = Math.atan2(dz, dx);
@@ -1987,7 +1998,7 @@ async function islandInit() {
       geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
       geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
       geo.setIndex(idx); geo.computeVertexNormals();
-      const mat = MATS.sand || new THREE.MeshLambertMaterial({ color: 0xe8d3a3 });
+      const mat = islandRockyGround(); /*MAF-GROUND-V1 ; ancien sol : MATS.sand*/
       const sand = new THREE.Mesh(geo, mat); sand.receiveShadow = true; sand.name = 'island-sand'; G.add(sand);
     }
     // Routes en bitume (pieces du kit, tuile = T unites).
