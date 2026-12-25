@@ -4,7 +4,7 @@
 <!-- 3d, webgl, game, driving, open-world, third-person, city, vehicles, procedural, three.js -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover">
-<title>Coastal City Sandbox — Third-Person Driving &amp; Walking Open World</title>
+<title>Abidjan City</title>
 <meta name="description" content="A sunny procedural coastal city you can walk and drive around: four arcade vehicles, ambient traffic and pedestrians, a wall-clock day/night cycle, courier missions, minimap and Web Audio — one self-contained HTML file with local-first saves and JSON export/import.">
 <meta name="theme-color" content="#0b1826">
 <script type="importmap">
@@ -28,14 +28,24 @@
   :focus-visible{outline:3px solid #ffd166;outline-offset:2px}
 
   /* ---------- boot / loading ---------- */
+  /* MAF-ABIDJAN-LOADING-V1 */
   #loading{position:fixed;inset:0;z-index:90;display:flex;align-items:center;justify-content:center;
-    background:linear-gradient(180deg,#0d1f31 0%,#123049 55%,#1d4b63 100%);text-align:center;padding:22px}
-  #loading .card{max-width:560px}
-  #loading h1{margin:0 0 6px;font-size:clamp(24px,6vw,40px);letter-spacing:.5px;text-shadow:0 3px 12px rgba(0,0,0,.5)}
-  #loading h2{margin:0 0 18px;font-size:clamp(12px,3vw,15px);font-weight:500;opacity:.8;letter-spacing:2px;text-transform:uppercase}
-  #spinner{width:44px;height:44px;border:4px solid rgba(255,255,255,.2);border-top-color:#ffd166;border-radius:50%;
-    margin:18px auto;animation:ccspin 1s linear infinite}
-  @keyframes ccspin{to{transform:rotate(360deg)}}
+    background:radial-gradient(circle at 50% 38%,#2a1206 0%,#05030F 62%);text-align:center;padding:16px}
+  #loading .card{width:min(520px,100%)}
+  #abjArt{display:block;width:min(360px,80%);max-height:38vh;margin:0 auto 6px;fill:none;stroke:#ff8a1f;stroke-width:3;stroke-linecap:round}
+  #abjArt .sun{fill:#ff8a1f;stroke:none;animation:abjSun 2.4s ease-out both}
+  #abjArt .draw{stroke-dasharray:100;animation:abjDraw 2.6s ease-in-out infinite}
+  #abjArt .wave{stroke-width:2;opacity:.6;stroke-dasharray:14 10;animation:abjWave 1.6s linear infinite}
+  #loading h1{margin:0 0 16px;font-size:clamp(28px,8vw,48px);font-weight:900;letter-spacing:4px;text-transform:uppercase;
+    background:linear-gradient(90deg,#ff7a00 30%,#ffd29a 50%,#ff7a00 70%);background-size:250% 100%;
+    -webkit-background-clip:text;background-clip:text;color:transparent;animation:abjShine 2.2s linear infinite}
+  #spinner{position:relative;overflow:hidden;width:min(240px,70%);height:4px;border-radius:4px;background:rgba(255,138,31,.2);margin:0 auto 14px}
+  #spinner::after{content:'';position:absolute;top:0;bottom:0;width:40%;border-radius:4px;background:#ff8a1f;animation:abjBar 1.2s ease-in-out infinite}
+  @keyframes abjSun{from{transform:translateY(60px);opacity:0}to{transform:none;opacity:1}}
+  @keyframes abjDraw{0%{stroke-dashoffset:100}55%,85%{stroke-dashoffset:0}100%{stroke-dashoffset:-100}}
+  @keyframes abjWave{to{stroke-dashoffset:-48}}
+  @keyframes abjShine{from{background-position:100% 0}to{background-position:-50% 0}}
+  @keyframes abjBar{from{left:-40%}to{left:100%}}
   #bootMsg{font-size:14px;line-height:1.6;opacity:.92}
   #bootMsg button{background:#2f7fd6;color:#fff;border:0;border-radius:9px;padding:12px 20px;font-size:15px;
     cursor:pointer;min-height:44px;min-width:44px;margin-top:12px}
@@ -422,14 +432,19 @@
 </style>
 <style>#mafBakerySign{position:fixed;z-index:28;display:flex;gap:5px;pointer-events:auto}#mafBakerySign[hidden]{display:none}#mafBakerySign button,.maf-bakery-dialog button{background:#253c3bdf;color:white;border:1px solid #a0d3c7;border-radius:12px;padding:9px;font:600 13px system-ui;cursor:pointer;touch-action:manipulation}.maf-bakery-dialog{color:white;background:#233439e8;backdrop-filter:blur(16px);border:1px solid #ffffff66;border-radius:18px;padding:14px;width:min(400px,90vw);max-height:85dvh;overflow:auto;box-sizing:border-box;font:14px system-ui}.maf-bakery-dialog::backdrop{background:#0005}.maf-bakery-dialog header,.maf-bakery-dialog nav{display:flex;align-items:center;justify-content:space-between;gap:8px}.maf-bakery-dialog nav button{flex:1}.maf-bakery-dialog button[aria-pressed=true]{background:#407c65}.maf-bakery-dialog input{width:100%;box-sizing:border-box;background:#ffffff15;color:white;border:1px solid #ffffff55;border-radius:9px;padding:8px;font:inherit}.maf-bakery-dialog>button{margin:5px 3px 0 0}.maf-bakery-dialog p{margin:8px 0}</style></head>
 <body>
-<canvas id="gl" aria-label="Coastal City Sandbox 3D view" role="img" tabindex="0"></canvas>
+<canvas id="gl" aria-label="Abidjan City, vue 3D" role="img" tabindex="0"></canvas>
 
 <div id="loading">
   <div class="card">
-    <h1>Coastal City</h1>
-    <h2>Sandbox</h2>
+    <svg id="abjArt" viewBox="0 0 320 150" aria-hidden="true">
+      <circle class="sun" cx="160" cy="62" r="34"/>
+      <path class="draw" pathLength="100" d="M10 112H310M200 112L218 22L232 112M218 30L152 112M218 46L172 112M218 62L192 112M218 30L284 112M218 46L264 112M218 62L246 112"/>
+      <path class="draw" pathLength="100" d="M22 112V86H40V112M46 112V70H66V112M72 112V94H92V112"/>
+      <path class="wave" d="M20 128H300M44 140H276"/>
+    </svg>
+    <h1>Abidjan City</h1>
     <div id="spinner"></div>
-    <div id="bootMsg">Loading the 3D engine&hellip;</div>
+    <div id="bootMsg">Chargement du monde&hellip;</div>
   </div>
 </div>
 
@@ -1684,10 +1699,7 @@ function groundY(x, z) { /*MAF-ISLAND-V1*/ { const gi = islandGround(x, z); if (
   }
   if (z >= BEACH_Z - 1) return villaGroundY(x, z, CURB_H);
   if (x < CITY_X0 || x > CITY_X1 || z < CITY_Z0 || z > CITY_Z1) return CURB_H;
-  const i = clamp(Math.round((x - X0) / PITCH), 0, NX - 1);
-  const j = clamp(Math.round((z - Z0) / PITCH), 0, NZ - 1);
-  if (Math.abs(x - roadX(i)) < HALF_ROAD || Math.abs(z - roadZ(j)) < HALF_ROAD) return 0;
-  return CURB_H;
+  return CURB_H;   /*MAF-ABIDJAN-CITY-V1 : plus de chaussee en creux*/
 }
 function onRoad(x, z) {
   if (x < CITY_X0 || x > CITY_X1 || z < CITY_Z0 || z > CITY_Z1) return false;
@@ -3946,81 +3958,12 @@ function generateWorld(seed) {
   const G = new THREE.Group(); G.name = 'city';
   world.group = G;
 
-  // ---------- ground: tarmac slab under the whole grid --------------------
+  /* MAF-ABIDJAN-CITY-V1 : ancienne ville retiree, un seul sol de terre jusqu'a la plage. UV /10 = motif de 6. */
   {
     const g = new Geo();
-    g.quadY(CITY_X0, CITY_Z0, CITY_X1, CITY_Z1, 0, 8);
-    const m = new THREE.Mesh(g.build(), MATS.road);
-    m.receiveShadow = true; G.add(m);
+    g.quadY(-OUTER, -OUTER, OUTER, BEACH_Z, CURB_H, 10);
+    const m = new THREE.Mesh(g.build(), islandRockyGround()); m.receiveShadow = true; m.name = 'city-earth'; G.add(m);
   }
-  // ---------- outer ground (grass) in four strips around the grid ---------
-  {
-    const g = new Geo();
-    g.quadY(-OUTER, -OUTER, OUTER, CITY_Z0, CURB_H, 9);
-    g.quadY(-OUTER, CITY_Z1, OUTER, BEACH_Z, CURB_H, 9);
-    g.quadY(-OUTER, CITY_Z0, CITY_X0, CITY_Z1, CURB_H, 9);
-    g.quadY(CITY_X1, CITY_Z0, OUTER, CITY_Z1, CURB_H, 9);
-    const m = new THREE.Mesh(g.build(), MATS.grass); m.receiveShadow = true; G.add(m);
-  }
-  // ---------- block slabs (kerb + sidewalk) -------------------------------
-  const walkGeo = new Geo();
-  for (let bi = 0; bi < BLOCKS_X; bi++) for (let bj = 0; bj < BLOCKS_Z; bj++) {
-    const x0 = roadX(bi) + HALF_ROAD, x1 = roadX(bi + 1) - HALF_ROAD;
-    const z0 = roadZ(bj) + HALF_ROAD, z1 = roadZ(bj + 1) - HALF_ROAD;
-    walkGeo.box(x0, 0, z0, x1, CURB_H, z1, 3.2);
-  }
-  // perimeter sidewalks
-  walkGeo.box(CITY_X0, 0, CITY_Z0, X0 - HALF_ROAD, CURB_H, CITY_Z1, 3.2);
-  walkGeo.box(X1 + HALF_ROAD, 0, CITY_Z0, CITY_X1, CURB_H, CITY_Z1, 3.2);
-  walkGeo.box(X0 - HALF_ROAD, 0, CITY_Z0, X1 + HALF_ROAD, CURB_H, Z0 - HALF_ROAD, 3.2);
-  walkGeo.box(X0 - HALF_ROAD, 0, Z1 + HALF_ROAD, X1 + HALF_ROAD, CURB_H, CITY_Z1, 3.2);
-  { const m = new THREE.Mesh(walkGeo.build(), MATS.walk); m.receiveShadow = true; G.add(m); }
-
-  // ---------- road markings ----------------------------------------------
-  {
-    const mg = new Geo(), yg = new Geo(), Y = 0.021;
-    const dash = (x, z, dx, dz, len, wid) => {
-      const px = -dz * wid / 2, pz = dx * wid / 2;
-      mg.quad(x - px, Y, z - pz, x + px, Y, z + pz, x + px + dx * len, Y, z + pz + dz * len,
-        x - px + dx * len, Y, z - pz + dz * len, 0, 1, 0, 0, 0, 1, 1);
-    };
-    const ydash = (x, z, dx, dz, len, wid) => {
-      const px = -dz * wid / 2, pz = dx * wid / 2;
-      yg.quad(x - px, Y, z - pz, x + px, Y, z + pz, x + px + dx * len, Y, z + pz + dz * len,
-        x - px + dx * len, Y, z - pz + dz * len, 0, 1, 0, 0, 0, 1, 1);
-    };
-    // lane centre (yellow) + edge lines + dashed halves
-    for (let j = 0; j < NZ; j++) for (let i = 0; i < NX - 1; i++) {
-      const z = roadZ(j), xa = roadX(i) + HALF_ROAD, xb = roadX(i + 1) - HALF_ROAD;
-      ydash(xa, z - 0.22, 1, 0, xb - xa, 0.16); ydash(xa, z + 0.22, 1, 0, xb - xa, 0.16);
-      dash(xa, z - HALF_ROAD + 0.55, 1, 0, xb - xa, 0.2); dash(xa, z + HALF_ROAD - 0.55, 1, 0, xb - xa, 0.2);
-      for (let t = xa + 2; t < xb - 3; t += 7) { dash(t, z - LANE * 2 + 0.3, 1, 0, 3, 0.18); dash(t, z + LANE * 2 - 0.3, 1, 0, 3, 0.18); }
-    }
-    for (let i = 0; i < NX; i++) for (let j = 0; j < NZ - 1; j++) {
-      const x = roadX(i), za = roadZ(j) + HALF_ROAD, zb = roadZ(j + 1) - HALF_ROAD;
-      ydash(x - 0.22, za, 0, 1, zb - za, 0.16); ydash(x + 0.22, za, 0, 1, zb - za, 0.16);
-      dash(x - HALF_ROAD + 0.55, za, 0, 1, zb - za, 0.2); dash(x + HALF_ROAD - 0.55, za, 0, 1, zb - za, 0.2);
-      for (let t = za + 2; t < zb - 3; t += 7) { dash(x - LANE * 2 + 0.3, t, 0, 1, 3, 0.18); dash(x + LANE * 2 - 0.3, t, 0, 1, 3, 0.18); }
-    }
-    // crosswalks + stop bars at every intersection
-    for (let i = 0; i < NX; i++) for (let j = 0; j < NZ; j++) {
-      const x = roadX(i), z = roadZ(j);
-      for (let d = 0; d < 4; d++) {
-        const dv = DIRS[d], px = -dv[1], pz = dv[0];
-        const bx = x + dv[0] * (HALF_ROAD - 2.6), bz = z + dv[1] * (HALF_ROAD - 2.6);
-        for (let s = -7; s <= 7; s += 2) {
-          const sx = bx + px * s * 0.95, sz = bz + pz * s * 0.95;
-          if (Math.abs(s * 0.95) > HALF_ROAD - 0.9) continue;
-          dash(sx - dv[0] * 1.05, sz - dv[1] * 1.05, dv[0], dv[1], 2.1, 0.55);
-        }
-        const sbx = x + dv[0] * (HALF_ROAD - 0.5), sbz = z + dv[1] * (HALF_ROAD - 0.5);
-        dash(sbx - dv[0] * 0.3 - px * LANE * 2 * (d < 2 ? 1 : -1) * 0, sbz - dv[1] * 0.3, dv[0], dv[1], 0.5, 0);
-      }
-    }
-    const mm = new THREE.Mesh(mg.build(), MATS.mark); mm.receiveShadow = true; G.add(mm);
-    const my = new THREE.Mesh(yg.build(), MATS.markY); my.receiveShadow = true; G.add(my);
-  }
-
   // ---------- beach, boardwalk, ocean -------------------------------------
   {
     const g = new Geo(), steps = 12;
@@ -4033,12 +3976,6 @@ function generateWorld(seed) {
     }
     const m = new THREE.Mesh(g.build(), MATS.sand); m.receiveShadow = true; G.add(m);
   }
-  {
-    const g = new Geo();
-    g.quadY(-300, BEACH_Z - 9, 300, BEACH_Z - 0.6, CURB_H + 0.014, 3);
-    const m = new THREE.Mesh(g.build(), MATS.wood); m.receiveShadow = true; G.add(m);
-  }
-
   // ---------- city blocks --------------------------------------------------
   const bStyle = [], bMat = [];
   for (let s = 0; s < MATS.facades.length; s++) bStyle.push([]);
@@ -4139,7 +4076,6 @@ function generateWorld(seed) {
       bMat[pd].push({ x: mx, z: mz, w: w + 0.7, d: d + 0.7 });
       roofs.push({ x: mx, z: mz, w: w + 0.9, d: d + 0.9, y: h });
       if (ac) acs.push(ac);
-      addCollider(mx - (w + 0.7) / 2, mz - (d + 0.7) / 2, mx + (w + 0.7) / 2, mz + (d + 0.7) / 2, h, 1);
     }
     if (homeMark && !!world.club === homeMark.club && l1Removed.length === homeMark.l1 && l2Removed.length === homeMark.l2) {   /*MAF-WORLD-HOME-V1*/
       // Bloc d'immeubles ordinaire : on retire ses batiments (le PRNG n'est pas touche) et on y place les maisons.
@@ -4152,6 +4088,8 @@ function generateWorld(seed) {
 
   clubFit(G);
   homeBuildShells(THREE, G, homeLots, CURB_H, addCollider);   /*MAF-WORLD-HOME-V1*/
+  world.buildings.length = 0; roofs.length = 0; acs.length = 0; parkPatches.length = 0;   /*MAF-ABIDJAN-CITY-V1*/
+  bStyle.forEach(a => { a.length = 0; }); bMat.forEach(a => { a.length = 0; });
 
   // ---------- park / lot surface patches -----------------------------------
   if (parkPatches.length) {
@@ -4159,12 +4097,6 @@ function generateWorld(seed) {
     for (const p of parkPatches) g.quadY(p[0], p[1], p[2], p[3], CURB_H + 0.012, 5);
     const m = new THREE.Mesh(g.build(), MATS.grass); m.receiveShadow = true; G.add(m);
   }
-  if (lotPatches.length) {
-    const g = new Geo();
-    for (const p of lotPatches) g.quadY(p[0], p[1], p[2], p[3], CURB_H + 0.012, 8);
-    const m = new THREE.Mesh(g.build(), MATS.road); m.receiveShadow = true; G.add(m);
-  }
-
   // ---------- promenade palms + beach dressing -----------------------------
   for (let x = -290; x <= 290; x += 13) {
     palms.push({ x: x + (R() - .5) * 3, z: BEACH_Z - 13 + (R() - .5) * 3, s: 1.05 + R() * 0.5, r: R() * TAU });
@@ -4217,6 +4149,9 @@ function generateWorld(seed) {
     }
   }
 
+  /* MAF-ABIDJAN-CITY-V1 : mobilier et feux de l'ancienne ville retires ; lampadaires et palmiers de plage gardes. */
+  signals.length = 0; lenses.length = 0; hydrants.length = 0; benches.length = 0; bins.length = 0;
+  palms.splice(0, palms.length, ...palms.filter(p => p.z > BEACH_Z - 20));
   // ---------- instanced scenery -------------------------------------------
   const unitBox = new THREE.BoxGeometry(1, 1, 1); unitBox.translate(0, 0.5, 0);
   MATS.facades.forEach((mat, s) => {
@@ -4265,7 +4200,7 @@ function generateWorld(seed) {
     const plane = new THREE.PlaneGeometry(1, 1); plane.rotateX(-Math.PI / 2);
     const im = instanced(plane, MATS.pool, lights.length);
     im.count = lights.length; im.castShadow = false; im.receiveShadow = false;
-    lights.forEach((p, k) => setInst(im, k, p.x + Math.sin(p.ry) * 1.75, 0.05, p.z + Math.cos(p.ry) * 1.75, 13, 1, 13, 0));
+    lights.forEach((p, k) => setInst(im, k, p.x + Math.sin(p.ry) * 1.75, CURB_H + 0.03, p.z + Math.cos(p.ry) * 1.75, 13, 1, 13, 0));
     im.instanceMatrix.needsUpdate = true; im.renderOrder = 2; G.add(im); inst.pool = im;
   }
   addSimple('sig', signalPoleGeo(), MATS.metal, signals, (im, k, p) => setInst(im, k, p.x, CURB_H, p.z, 1, 1, 1, p.ry));
@@ -6806,14 +6741,6 @@ function mmIslandPath(g, w2s) {
 // Routes en coordonnees monde : 3 categories (rose = grands axes et pont, cyan = avenues, violet = rues).
 function mmBuildRoads() {
   const R = { minor: new Path2D(), main: new Path2D(), hi: new Path2D() };
-  for (let i = 0; i < NX; i++) {
-    const p = (i === 0 || i === NX - 1) ? R.hi : (i === 2 || i === 5) ? R.main : R.minor;
-    p.moveTo(roadX(i), CITY_Z0); p.lineTo(roadX(i), CITY_Z1);
-  }
-  for (let j = 0; j < NZ; j++) {
-    const p = (j === 0 || j === NZ - 1) ? R.hi : (j === 2 || j === 4) ? R.main : R.minor;
-    p.moveTo(CITY_X0, roadZ(j)); p.lineTo(CITY_X1, roadZ(j));
-  }
   // Pont et rues de l'ile : on relie les centres des tuiles voisines.
   const bridge = new Set(ISL.bridge), all = new Set([...ISL.cells, ...bridge]);
   const ctr = (i, j) => islToWorld(i * ISL.T, j * ISL.T);
@@ -9594,9 +9521,10 @@ function main() {
   vehicles.forEach(v => scene.add(v.mesh));
 
   const heavy = !(navigator.maxTouchPoints > 0 && window.innerWidth < 900);
-  initTraffic((heavy ? 26 : 14) + (heavy ? 8 : 5), seed); polMark(2); // MAF-WORLD-POLICE-V2 : 2 voitures de police seulement
+  initTraffic(2, seed); polMark(2); // MAF-WORLD-POLICE-V2 : 2 voitures de police seulement
   scene.add(traffic.body); scene.add(traffic.trim);
   initPeds(heavy ? 46 : 22, seed);
+  peds.list.length = 0; peds.body.count = peds.parts.count = 0;   /*MAF-ABIDJAN-CITY-V1 : plus de pietons*/
   scene.add(peds.body); scene.add(peds.parts);
   scene.add(buildMarker());
   try { buildPenaltyHub(); } catch (e) { dbgFail('hub', e); }
