@@ -1401,6 +1401,7 @@ function rayHitDist(ox, oy, oz, dx, dy, dz, maxDist) {
 const CITY_X0 = X0 - HALF_ROAD - WALK_W, CITY_X1 = X1 + HALF_ROAD + WALK_W;
 const CITY_Z0 = Z0 - HALF_ROAD - WALK_W, CITY_Z1 = Z1 + HALF_ROAD + WALK_W;
 const OUTER = 560;
+const MAPR = 1500; /*MAF-ABIDJAN-V1 : demi-taille de la carte*/
 
 // The supplied model is Y-up. Its panoramic windows already face +Z (the sea).
 const VILLA = {
@@ -1744,7 +1745,7 @@ const ISL = (() => {
   const bridge = [];
   for (let k = 1; k <= NB; k++) bridge.push(key(0, -k));
   return { T, NB, PHI, S, O, fx, fz, cells, key, bridge, rb, rbCells, group: null, loading: false, retryAt: 0,
-    ROAD_Y: 0.17, SAND_Y: 0.15, cx: 5, cz: 95, A: 215, B: 105, R: 140, south: O.z + 215 };
+    ROAD_Y: 0.17, SAND_Y: 0.15, cx: 5, cz: 95, A: 215, B: 105, R: 140, south: O.z + 1080 };
 })();
 
 function islToLocal(x, z) {
@@ -1756,7 +1757,53 @@ function islToWorld(lx, lz) {
   return { x: ISL.O.x + lx * c + lz * s, z: ISL.O.z - lx * s + lz * c };
 }
 // "Distance" signée au rivage (en unités) : > 0 sur la terre, < 0 dans l'eau. Forme irrégulière.
-function islSd(lx, lz) {
+/* MAF-ABIDJAN-V1 BEGIN : terre en forme d'Abidjan (coordonnees dessinees sur la capture Maps, nord en haut).
+   La ville tropicale reste a sa place, au nord. 1 point du dessin = ABJ.k unites. */
+const ABJ = {
+  k: 3.5, px: 200, py: 70,
+  lands: [
+    // grand bloc nord (au nord de la lagune Ebrie)
+    [[0,95],[30,76],[60,70],[90,62],[120,66],[150,68],[175,74],[225,74],[250,62],[280,72],[310,78],[335,95],[365,102],[398,126],[390,150],[368,172],[380,190],[398,212],[398,232],[372,240],[340,250],[322,236],[300,256],[272,252],[256,230],[246,244],[236,252],[214,264],[204,240],[196,236],[190,262],[172,270],[150,258],[140,232],[132,240],[128,262],[100,270],[70,262],[40,268],[0,266],[12,230],[2,190],[16,145]],
+    // cordon sud ouest, coupe par le canal de Vridi
+    [[0,318],[35,312],[75,326],[125,318],[170,326],[198,318],[212,330],[212,352],[150,357],[80,367],[0,378]],
+    // Treichville, Marcory, Koumassi, Port-Bouet et l'aeroport
+    [[222,330],[204,300],[212,278],[238,266],[266,282],[298,266],[335,286],[398,286],[398,370],[345,358],[290,348],[222,344]],
+    // ile Boulay
+    [[60,292],[100,282],[150,290],[168,301],[125,310],[75,306]],
+    // ponts de terre pour circuler : Plateau-Treichville, ouest, Boulay
+    [[226,246],[232,246],[232,276],[226,276]],
+    [[32,262],[38,262],[38,320],[32,320]],
+    [[108,306],[114,306],[114,324],[108,324]]
+  ]
+};
+function abjWorld(u, v) { return { x: ISL.O.x + (u - ABJ.px) * ABJ.k, z: ISL.O.z - 30 + (v - ABJ.py) * ABJ.k }; }
+function abjSd(lx, lz) {
+  const w = islToWorld(lx, lz), u = (w.x - ISL.O.x) / ABJ.k + ABJ.px, v = (w.z - ISL.O.z + 30) / ABJ.k + ABJ.py;
+  let best = -1e9;
+  for (const P of ABJ.lands) {
+    let d2 = 1e18, inside = false;
+    for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
+      const ax = P[j][0], ay = P[j][1], bx = P[i][0], by = P[i][1], ex = bx - ax, ey = by - ay;
+      const t = Math.max(0, Math.min(1, ((u - ax) * ex + (v - ay) * ey) / (ex * ex + ey * ey)));
+      const qx = u - ax - ex * t, qy = v - ay - ey * t;
+      d2 = Math.min(d2, qx * qx + qy * qy);
+      if ((ay > v) !== (by > v) && u < ax + (v - ay) / ey * ex) inside = !inside;
+    }
+    best = Math.max(best, (inside ? 1 : -1) * Math.sqrt(d2) * ABJ.k);
+  }
+  return best;
+}
+function abjRedEarth() {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d'); g.fillStyle = '#a8502e'; g.fillRect(0, 0, 128, 128);
+  const col = ['#95431f', '#b85d37', '#9c4a2a', '#b36a45', '#8a3d20'];
+  for (let i = 0; i < 1800; i++) { g.fillStyle = col[i % 5]; const s = 1 + (i % 3); g.fillRect((i * 73 + (i * i) % 41) % 128, (i * 151 + (i * i) % 67) % 128, s, s); }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return new THREE.MeshLambertMaterial({ map: t });
+}
+/* MAF-ABIDJAN-V1 END */
+function islSd(lx, lz) { return Math.max(islSdBase(lx, lz), abjSd(lx, lz)); }
+function islSdBase(lx, lz) {
   const dx = (lx - ISL.cx) / ISL.A, dz = (lz - ISL.cz) / ISL.B, th = Math.atan2(dz, dx);
   const n = 1 + 0.07 * Math.sin(3 * th + 1.0) + 0.05 * Math.sin(5 * th + 2.0) + 0.03 * Math.sin(2 * th);
   const blob = (1 - Math.hypot(dx, dz) / n) * ISL.R;
@@ -1827,7 +1874,7 @@ function islandMountainInit(G) {
 function islandGround(x, z) {
   if (z < ISL.S.z - 1) return null;
   const l = islToLocal(x, z);
-  if (l.z > 245 || Math.abs(l.x) > 285) return null;
+  if (l.z > 1250 || Math.abs(l.x) > 950) return null; /*MAF-ABIDJAN-V1*/
   if (islInBridge(l)) return ISL.ROAD_Y + 0.06 + islBridgeArch(l.z);
   const sd = islSd(l.x, l.z);
   if (sd < -6) return null;
@@ -1849,7 +1896,7 @@ function islandWalkClamp(p, zLim, lat, inset) {
   { let q = { x: l.x, z: l.z };                                                      // ile : vers le centre
     for (let k = 0; k < 4; k++) {
       const sd = islSd(q.x, q.z); if (sd > inset + 0.2) break;
-      const dx = ISL.cx - q.x, dz = ISL.cz - q.z, d = Math.hypot(dx, dz) || 1, st = Math.min(d, inset + 0.6 - sd);
+      const dx = islSd(q.x + 1, q.z) - islSd(q.x - 1, q.z), dz = islSd(q.x, q.z + 1) - islSd(q.x, q.z - 1), d = Math.hypot(dx, dz) || 1, st = inset + 0.6 - sd;
       q = { x: q.x + dx / d * st, z: q.z + dz / d * st };
     }
     cand.push(islToWorld(q.x, q.z)); }
@@ -1865,14 +1912,11 @@ function islandWalkClamp(p, zLim, lat, inset) {
 function islandDrawMinimap(g, w2s) {
   const k = (OUTER * 2) ? (w2s(1) - w2s(0)) : 1;
   g.save();
-  g.fillStyle = '#e3d3a4'; g.beginPath();
-  for (let a = 0; a <= 120; a++) {
-    const th = a / 120 * TAU, c = Math.cos(th), s = Math.sin(th);
-    let r = 6; for (; r < 260; r += 3) { const sd = islSd(ISL.cx + c * r * 1.15, ISL.cz + s * r * 0.88); if (sd < 0) break; }
-    const w = islToWorld(ISL.cx + c * r * 1.15, ISL.cz + s * r * 0.88);
-    a ? g.lineTo(w2s(w.x), w2s(w.z)) : g.moveTo(w2s(w.x), w2s(w.z));
+  g.fillStyle = '#a8502e';
+  for (const P of ABJ.lands) {
+    g.beginPath(); P.forEach(([u, v], n) => { const w = abjWorld(u, v); n ? g.lineTo(w2s(w.x), w2s(w.z)) : g.moveTo(w2s(w.x), w2s(w.z)); });
+    g.closePath(); g.fill();
   }
-  g.closePath(); g.fill();
   g.fillStyle = '#3c4045';
   const draw = (i, j) => {
     const h = ISL.T / 2, pts = [[-h, -h], [h, -h], [h, h], [-h, h]].map(([a, b]) => islToWorld(i * ISL.T + a, j * ISL.T + b));
@@ -1925,26 +1969,25 @@ async function islandInit() {
     };
     // Sable : maillage en relief doux, forme irrégulière.
     {
-      const X0 = -280, X1 = 290, Z0 = -40, Z1 = 245, st = 4;
+      const X0 = -900, X1 = 900, Z0 = -160, Z1 = 1200, st = 6; /*MAF-ABIDJAN-V1*/
       const nx = Math.round((X1 - X0) / st), nz = Math.round((Z1 - Z0) / st);
       const pos = new Float32Array((nx + 1) * (nz + 1) * 3), uv = new Float32Array((nx + 1) * (nz + 1) * 2);
       let p = 0, u = 0;
       for (let b = 0; b <= nz; b++) for (let a = 0; a <= nx; a++) {
         const x = X0 + a * st, z = Z0 + b * st, sd = islSd(x, z);
         let y = islSandY(sd);
-        if (sd > 6) y += 0.04 * Math.sin(x * 0.21) * Math.cos(z * 0.17);
         pos[p++] = x; pos[p++] = y; pos[p++] = z; uv[u++] = x / 10; uv[u++] = z / 10;
       }
       const idx = [];
       for (let b = 0; b < nz; b++) for (let a = 0; a < nx; a++) {
         const i0 = b * (nx + 1) + a, i1 = i0 + 1, i2 = i0 + nx + 1, i3 = i2 + 1;
-        idx.push(i0, i2, i1, i1, i2, i3);
+        if (Math.max(pos[i0 * 3 + 1], pos[i1 * 3 + 1], pos[i2 * 3 + 1], pos[i3 * 3 + 1]) > -0.69) idx.push(i0, i2, i1, i1, i2, i3);
       }
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
       geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
       geo.setIndex(idx); geo.computeVertexNormals();
-      const mat = MATS.sand || new THREE.MeshLambertMaterial({ color: 0xe8d3a3 });
+      const mat = abjRedEarth();
       const sand = new THREE.Mesh(geo, mat); sand.receiveShadow = true; sand.name = 'island-sand'; G.add(sand);
     }
     // Routes en bitume (pieces du kit, tuile = T unites).
@@ -4921,7 +4964,7 @@ function stepPlayer(dt, input) {
   }
   p.x = nx; p.z = nz;
   const R = OUTER - 26;
-  p.x = clamp(p.x, -R, R);
+  p.x = clamp(p.x, -R, Math.max(R, 760));
   p.z = clamp(p.z, -R, Math.max(R, ISL.south + 60)); islandWalkClamp(p, SHORE_Z + 4); /*MAF-ISLAND-V1*/
 
   villa2Hint = p.y; const gy = groundY(p.x, p.z); villa2Hint = -1e9;
@@ -6784,12 +6827,12 @@ function mmDrawRoads(ctx, view) {
 }
 
 function buildMinimapBase() {
-  mm.size = Math.max(mm.size, 1600);
+  mm.size = Math.max(mm.size, 2400);
   const S = mm.size;
   const c = mkCanvas(S, S);
   const g = c.getContext('2d');
-  mm.scale = S / (OUTER * 2);
-  const w2s = (x) => (x + OUTER) * mm.scale;
+  mm.scale = S / (MAPR * 2);
+  const w2s = (x) => (x + MAPR) * mm.scale;
   g.fillStyle = NEON.land; g.fillRect(0, 0, S, S);
   // plage + mer, avec un liseré lumineux sur le rivage
   g.fillStyle = NEON.beach; g.fillRect(0, w2s(BEACH_Z), S, S - w2s(BEACH_Z));
@@ -7002,7 +7045,7 @@ function paintWorldMap(cv, view, round) {
   ctx.save();
   ctx.translate(W / 2, H / 2);
   ctx.rotate(view.angle);
-  ctx.drawImage(mm.base, (-OUTER - view.x) * scale, (-OUTER - view.z) * scale, OUTER * 2 * scale, OUTER * 2 * scale);
+  ctx.drawImage(mm.base, (-MAPR - view.x) * scale, (-MAPR - view.z) * scale, MAPR * 2 * scale, MAPR * 2 * scale);
   ctx.restore();
   mmDrawRoads(ctx, view);   /*MAF-NEON-MAP-V1*/
   const toS = (x, z) => mapToScreen(view, x, z);
@@ -7068,7 +7111,7 @@ function expandedWorldMapView() {
   const cv = ui.worldMapCanvas;
   const w = cv.clientWidth, h = cv.clientHeight;
   if (!w || !h) return null;
-  const scale = Math.min(w / (2 * OUTER), h / (OUTER + WORLD_MAP_SOUTH)) * 0.94;
+  const scale = Math.min(w / (2 * 760), h / (OUTER + WORLD_MAP_SOUTH)) * 0.94;
   const { x, z, zoom, angle } = mm.viewer;
   return mapView(w, h, x, z, scale * zoom, angle);
 }
@@ -7101,7 +7144,7 @@ function adjustWorldMap(from, to, zoomFactor = 1, turn = 0) {
   viewer.zoom = clamp(viewer.zoom * zoomFactor, 1, WORLD_MAP_MAX_ZOOM);
   viewer.angle = angDelta(0, viewer.angle + turn);
   const underPointer = screenToMap(expandedWorldMapView(), to.x, to.y);
-  viewer.x = clamp(viewer.x + anchor.x - underPointer.x, -OUTER, OUTER);
+  viewer.x = clamp(viewer.x + anchor.x - underPointer.x, -OUTER, 760);
   viewer.z = clamp(viewer.z + anchor.z - underPointer.z, -OUTER, WORLD_MAP_SOUTH);
   drawExpandedWorldMap();
 }
@@ -8379,7 +8422,7 @@ function applySave(o, opts) {
     });
   }
   const p = o.player;
-  player.x = clamp(p.x, -OUTER, OUTER); player.z = clamp(p.z, -OUTER, Math.max(OUTER - 26, ISL.south + 60)); islandWalkClamp(player, SHORE_Z); /*MAF-ISLAND-V1*/
+  player.x = clamp(p.x, -OUTER, 760); player.z = clamp(p.z, -OUTER, Math.max(OUTER - 26, ISL.south + 60)); islandWalkClamp(player, SHORE_Z); /*MAF-ISLAND-V1*/
   player.yaw = isFinite(p.yaw) ? p.yaw : 0;
   player.vx = player.vz = player.vy = 0;
   player.y = groundY(player.x, player.z);
@@ -11985,7 +12028,7 @@ function taxiWhy() {
 function taxiView() {
   const cv = taxiPh.cv, w = cv.clientWidth, h = cv.clientHeight;
   if (!w || !h) return null;
-  const scale = Math.min(w / (2 * OUTER), h / (OUTER + WORLD_MAP_SOUTH)) * 0.94 * taxiPh.zoom;
+  const scale = Math.min(w / (2 * 760), h / (OUTER + WORLD_MAP_SOUTH)) * 0.94 * taxiPh.zoom;
   return mapView(w, h, taxiPh.x, taxiPh.z, scale, 0);
 }
 
@@ -12059,7 +12102,7 @@ function taxiPhoneBuild() {
       return;
     }
     moved += Math.hypot(p.x - old.x, p.y - old.y);
-    taxiPh.x = clamp(taxiPh.x - (p.x - old.x) / v.scale, -OUTER, OUTER);
+    taxiPh.x = clamp(taxiPh.x - (p.x - old.x) / v.scale, -OUTER, 760);
     taxiPh.z = clamp(taxiPh.z - (p.y - old.y) / v.scale, -OUTER, WORLD_MAP_SOUTH);
   });
   const up = e => {
@@ -12145,7 +12188,7 @@ const CAR_ICON = {
 function carView() {
   const cv = carPh.cv, w = cv.clientWidth, h = cv.clientHeight;
   if (!w || !h) return null;
-  const scale = Math.min(w / (2 * OUTER), h / (OUTER + WORLD_MAP_SOUTH)) * 0.94 * carPh.zoom;
+  const scale = Math.min(w / (2 * 760), h / (OUTER + WORLD_MAP_SOUTH)) * 0.94 * carPh.zoom;
   return mapView(w, h, carPh.x, carPh.z, scale, 0);
 }
 
@@ -12231,7 +12274,7 @@ function carPhoneBuild() {
     moved += Math.hypot(p.x - old.x, p.y - old.y);
     if (moved >= 6) carPh.follow = false;
     if (!carPh.follow) {
-      carPh.x = clamp(carPh.x - (p.x - old.x) / v.scale, -OUTER, OUTER);
+      carPh.x = clamp(carPh.x - (p.x - old.x) / v.scale, -OUTER, 760);
       carPh.z = clamp(carPh.z - (p.y - old.y) / v.scale, -OUTER, WORLD_MAP_SOUTH);
     }
   });
