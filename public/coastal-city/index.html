@@ -1912,7 +1912,7 @@ function islandWalkClamp(p, zLim, lat, inset) {
 function islandDrawMinimap(g, w2s) {
   const k = (OUTER * 2) ? (w2s(1) - w2s(0)) : 1;
   g.save();
-  g.fillStyle = '#a8502e';
+  g.fillStyle = '#e3d3a4';
   for (const P of ABJ.lands) {
     g.beginPath(); P.forEach(([u, v], n) => { const w = abjWorld(u, v); n ? g.lineTo(w2s(w.x), w2s(w.z)) : g.moveTo(w2s(w.x), w2s(w.z)); });
     g.closePath(); g.fill();
@@ -1987,7 +1987,7 @@ async function islandInit() {
       geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
       geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
       geo.setIndex(idx); geo.computeVertexNormals();
-      const mat = abjRedEarth();
+      const mat = MATS.sand || new THREE.MeshLambertMaterial({ color: 0xe8d3a3 });
       const sand = new THREE.Mesh(geo, mat); sand.receiveShadow = true; sand.name = 'island-sand'; G.add(sand);
     }
     // Routes en bitume (pieces du kit, tuile = T unites).
