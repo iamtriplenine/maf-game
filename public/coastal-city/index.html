@@ -1815,7 +1815,9 @@ function abjRedEarth() {
 }
 /* MAF-ABIDJAN-V1 END */
 /* MAF-GROUND-V1 : sol rocheux (rocky_trail) du territoire de l'ile. tile = taille d'un motif. */
+let mafRockyMat = null;   /*MAF-MEMOIRE-V1 : un seul materiau de sol, partage ville + ile*/
 function islandRockyGround() {
+  if (mafRockyMat) return mafRockyMat;
   const tile = 6, tl = new THREE.TextureLoader();
   const tex = (n, srgb) => {
     const t = tl.load(new URL('./ground/' + n + '.jpg', document.baseURI).href, undefined, undefined, e => dbgFail('ground-' + n, e));
@@ -1823,7 +1825,7 @@ function islandRockyGround() {
     if (srgb) t.colorSpace = THREE.SRGBColorSpace;
     return t;
   };
-  return new THREE.MeshStandardMaterial({ map: tex('diff', true), normalMap: tex('normal'), roughnessMap: tex('rough'), roughness: 1, metalness: 0 });
+  return (mafRockyMat = new THREE.MeshStandardMaterial({ map: tex('diff', true), normalMap: tex('normal'), roughnessMap: tex('rough'), roughness: 1, metalness: 0 }));
 }
 function islSd(lx, lz) { return Math.max(islSdBase(lx, lz), abjSd(lx, lz)); }
 function islSdBase(lx, lz) {
@@ -9593,7 +9595,7 @@ function main() {
   addEventListener('beforeunload', saveNow);
   setInterval(saveNow, 12000);
 
-  ui.loading.classList.add('hidden');
+  setTimeout(() => ui.loading.classList.add('hidden'), Math.max(0, 5000 - performance.now()));   /*MAF-LOADING-5S-V1 : ecran visible au moins 5 s*/
   ui.hud.classList.remove('hidden');
   lastT = nowMs();
   updateEnvironment(0);
