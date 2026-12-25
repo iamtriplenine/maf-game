@@ -1833,7 +1833,7 @@ function islandGround(x, z) {
   if (sd < -6) return null;
   const i = Math.round(l.x / ISL.T), j = Math.round(l.z / ISL.T);
   if (ISL.cells.has(ISL.key(i, j)) && sd > 0) return ISL.ROAD_Y + 0.05;
-  const mh = sd > 0 ? mtnHeight(l.x, l.z) : 0; if (mh > 0) return ISL.SAND_Y + mh; /*MAF-MOUNTAIN-V1*/
+  const mh = sd > 0 ? mtnHeight(l.x, l.z) : 0; if (mh > 0) return ISL.SAND_Y + mh; /*MAF-MOUNTAIN-V1*/ return islSandY(sd); /*MAF-MOUNTAIN-FIX*/
 }
 function islandWalkable(x, z, lat, inset) {
   const l = islToLocal(x, z);
@@ -2039,7 +2039,7 @@ async function islandInit() {
       const fm = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.32, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
       const foam = new THREE.Mesh(fg, fm); foam.renderOrder = 3; G.add(foam);
     }
-    try { islandMountainInit(G); } catch (e) { dbgFail('island-mountain', e); } /*MAF-MOUNTAIN-V1*/ islandPropsInit(G); /*MAF-ISLAND-PROPS-V1*/
+    try { islandMountainInit(G); } catch (e) { dbgFail('island-mountain', e); } /*MAF-MOUNTAIN-V1*/ scene.add(G); ISL.group = G; /*MAF-MOUNTAIN-FIX*/ islandPropsInit(G); /*MAF-ISLAND-PROPS-V1*/
   } catch (e) {
     ISL.retryAt = nowMs() + 15000; dbgFail('island', e);
   }
